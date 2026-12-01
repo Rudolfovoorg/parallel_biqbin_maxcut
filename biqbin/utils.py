@@ -59,19 +59,23 @@ def qubo_to_biqbin_representation(
             it with `biqbin.QuboFromJson`.
 
     Raises:
-        ValueError: If any QUBO coefficient is not integer-valued.
+        ValueError: If the symmetrized QUBO cannot be made integer-valued
+            by multiplying by at most two, or contains non-finite values.
     """
-    if not np.all(np.asarray(qubo) % 1 == 0):
-        raise ValueError("All QUBO values need to be integers!")
+    symmetrize_qubo(np.asarray(qubo))
 
     return {"qubo": to_sparse(qubo), "offset": offset, "is_minimization": minimization}
 
 
-def check_matrix_validity(input_matrix: np.ndarray) -> npt.NDArray[np.float64]:
-    """Validate a square matrix with finite, integer-valued coefficients.
+def check_matrix_validity(
+    input_matrix: np.ndarray, *, require_integer: bool = True
+) -> npt.NDArray[np.float64]:
+    """Validate a square matrix with finite coefficients and, by default, integer values.
 
     Args:
         input_matrix (np.ndarray): Matrix with an integer or floating-point dtype.
+        require_integer (bool): Check integer values in addition to shape and finiteness.
+            Set to False before symmetrizing a QUBO.
 
     Returns:
         np.ndarray: The original matrix, without copying or changing its dtype.
@@ -98,14 +102,29 @@ def check_matrix_validity(input_matrix: np.ndarray) -> npt.NDArray[np.float64]:
     if n != m:
         raise ValueError(f"Input matrix shape must be square (n, n), but got ({n}, {m})")
 
-    if not np.array_equal(input_matrix, np.round(input_matrix)) or not np.all(
-        np.isfinite(input_matrix)
-    ):
+    if not np.all(np.isfinite(input_matrix)):
+        values = "finite integers" if require_integer else "finite"
+        raise ValueError(f"All values in the input matrix need to be {values}!")
+    if require_integer and not np.array_equal(input_matrix, np.round(input_matrix)):
         raise ValueError(
             f"All values in the input matrix need to be integers!\nmatrix = \n{input_matrix}"
         )
 
     return input_matrix
+
+
+def symmetrize_qubo(Q: np.ndarray) -> tuple[np.ndarray, int]:
+    """Return a symmetric integer objective matrix and its scale (one or two).
+
+    Symmetrization preserves ``x.T @ Q @ x``. If it produces fractional
+    coefficients, try doubling once; reject values that are still fractional.
+    The input matrix is never modified.
+    """
+    check_matrix_validity(Q, require_integer=False)
+    symmetric = 0.5 * Q + 0.5 * Q.T
+    scale = 1 if np.array_equal(symmetric, np.round(symmetric)) else 2
+    symmetric *= scale
+    return check_matrix_validity(symmetric), scale
 
 
 def check_matrix_validity_wrap(func):

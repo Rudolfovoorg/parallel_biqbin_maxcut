@@ -131,5 +131,5 @@ def test_qubo_rejects_invalid_shapes(Q):
     ids=["non-integer", "nan", "inf"],
 )
 def test_qubo_rejects_invalid_values(Q):
-    with pytest.raises(ValueError, match="integer"):
+    with pytest.raises(ValueError, match="integer|finite"):
         make_qubo(Q=Q)

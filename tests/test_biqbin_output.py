@@ -96,7 +96,9 @@ def test_biqbin_output(problem_instance, subtests, behavior_report):
                 x = assert_binary_vector(bqp["x"], problem.F.shape[0])
                 np.testing.assert_array_equal(problem.A @ x, problem.b)
                 assert bqp["computed_val"] == pytest.approx(
-                    x @ problem.F @ x + problem.c @ x + problem.offset, rel=0, abs=1e-6
+                    (x @ problem.F @ x + problem.c @ x) / problem.objective_scale + problem.offset,
+                    rel=0,
+                    abs=1e-6,
                 )
             else:
                 assert bqp["x"] is None

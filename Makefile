@@ -267,6 +267,7 @@ test-coverage-gaps:
 		tests/test_bqp_initial_estimate.py \
 		tests/test_time_limit_parsing.py \
 		tests/test_utils_extra.py \
+		tests/test_objective_scaling.py \
 		tests/test_cli_output.py \
 		tests/test_output_paths.py \
 		$(if $(JUNIT_DIR),--junitxml=$(JUNIT_DIR)/$@.xml) \

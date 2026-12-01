@@ -10,7 +10,18 @@ QUBO only:
 
 - `QPLIB` file format for "QBN" instances, found [here](https://qplib.zib.de/).
 
-> **Note:** Biqbin only supports **integer** values for weights or matrix values in all versions!
+Max-Cut weights must be integers. For QUBO and dense/sparse QBO inputs, BiqBin
+first symmetrizes the objective matrix as `(Q + Q.T) / 2`. If its coefficients
+are not integers, it tries multiplying by two once. If they are still not
+integers, the input is rejected; coefficients are never rounded.
+
+For example, `[[1, 3], [0, -2]]` is accepted: its symmetrized off-diagonal
+coefficients are `1.5`, so the internal objective is doubled. In contrast,
+`[[1, 0.5], [0, -2]]` is rejected because doubling leaves coefficients of `0.5`.
+Reported objectives use the original units and include the original offset.
+This scaling is separate from the optional GCD optimization of Max-Cut weights.
+Direct `ProblemBQP(F, c, A, b, ...)` inputs retain their integer requirements;
+QBO readers use `ProblemBQP.from_qubo` for the objective conversion.
 
 ### CLI command examples
 

@@ -110,6 +110,7 @@ def test_bqp_solution_uses_constraints_to_choose_orientation():
         const_value=0,
         penalty=0,
         offset=0,
+        objective_scale=1,
     )
 
     result = {
@@ -141,6 +142,7 @@ def test_bqp_solution_rejects_when_neither_orientation_is_feasible():
         const_value=0,
         penalty=0,
         offset=0,
+        objective_scale=1,
     )
 
     result = {
@@ -169,6 +171,7 @@ def test_bqp_solution_reports_penalty_infeasibility():
         const_value=10,
         penalty=0,
         offset=0,
+        objective_scale=1,
     )
 
     result = {

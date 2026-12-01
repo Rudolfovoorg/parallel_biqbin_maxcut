@@ -97,13 +97,15 @@ class MaxCutFromEdgeWeights(FromFile):
         )
 
     def edge_weights_checks(
-        self, edges: np.ndarray, num_vertices: int
+        self, edges: np.ndarray, num_vertices: int, *, require_integer: bool = True
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Safety checks for the edges and weights
 
         Args:
             edges (np.ndarray): Row, column, weights
             num_vertices (int): Number of vertices in the graph
+            require_integer (bool): Validate integer weights here. QUBO readers
+                defer this check until after symmetrization.
 
         Raises:
             IndexError: If indices are not integers between 1 and num_verts
@@ -132,12 +134,15 @@ class MaxCutFromEdgeWeights(FromFile):
 
         w = edges[:, 2]
 
-        bad_weights_mask = ~np.isfinite(w) | (w != np.round(w))
+        bad_weights_mask = ~np.isfinite(w)
+        if require_integer:
+            bad_weights_mask |= w != np.round(w)
         if np.any(bad_weights_mask):
             bad_rows = np.where(bad_weights_mask)[0] + 1
+            values = "finite integers" if require_integer else "finite"
             raise ValueError(
                 f"{self.filename}: Row(s) {[int(row) for row in bad_rows]} "
-                f"have invalid weight(s), all weights must be finite integers!"
+                f"have invalid weight(s), all weights must be {values}!"
             )
         return i, j, w
 
@@ -208,7 +213,7 @@ class QuboFromEdgeWeights(MaxCutFromEdgeWeights):
                 raise ValueError(
                     f"Expected {num_edges} edge rows with 3 columns, got {edges.shape}"
                 )
-        i, j, w = self.edge_weights_checks(edges, num_vertices)
+        i, j, w = self.edge_weights_checks(edges, num_vertices, require_integer=False)
         Q[i, j] = w
 
         return ProblemQubo(
@@ -387,14 +392,15 @@ class BQPFromQBODense(FromFile):
         with open(self.filename) as f:
             data = json.load(f)
 
-        F = np.array(data["QBO"]["Q"])
-        if not np.allclose(F, F.T):
-            F = F + F.T
-        c = F.diagonal().copy()
-        A = np.array(data["QBO"]["constraints"]["linear"][0])
-        b = np.array(data["QBO"]["constraints"]["linear"][1])
-
-        return ProblemBQP(F, c, A, b, self.problem_name, optimize_input=self.optimize_input)
+        qbo = data["QBO"]
+        return ProblemBQP.from_qubo(
+            np.array(qbo["Q"]),
+            np.array(qbo["constraints"]["linear"][0]),
+            np.array(qbo["constraints"]["linear"][1]),
+            self.problem_name,
+            offset=qbo.get("offset", 0),
+            optimize_input=self.optimize_input,
+        )
 
 
 class BQPFromQBOSparse(FromFile):
@@ -414,27 +420,14 @@ class BQPFromQBOSparse(FromFile):
                 "combine all equality rows into one block."
             )
 
-        Q_dense = Q.toarray() * 2
-
-        # Scale the original QBO objective by 2:
-        #   2 * x.T @ Q @ x == x.T @ F @ x + c.T @ x
-        c = np.diag(Q_dense).copy()
-        F = (Q_dense + Q_dense.T) * 0.5
-        np.fill_diagonal(F, 0)
-
         A, b, sense = lin[0]
 
         if sense != "==":
             raise ValueError("BiqBin can only solve equality constraints!")
 
-        # if data['QBO']['offset'] != 0:
-        #     raise ValueError(
-        #         f"Offset == {data['QBO']['offset']}"
-        #     )
         offset = data["QBO"]["offset"]
-        return ProblemBQP(
-            F,
-            c,
+        return ProblemBQP.from_qubo(
+            Q.toarray(),
             A.toarray(),
             b,
             self.problem_name,

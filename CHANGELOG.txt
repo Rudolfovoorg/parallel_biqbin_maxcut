@@ -107,3 +107,8 @@
 - Fixed BQP argument forwarding, output overwrite handling, and callback ownership.
 - Improved BQPSolver defaults and version reporting.
 - Updated installation instructions, API documentation, and CI usage guidance.
+- QUBO and dense/sparse QBO objectives now scale by two only when needed after
+  symmetrization; inputs still containing fractional coefficients are rejected.
+  Reported objective values use the original units and offset. Previously,
+  QBO results could use doubled coefficients with an unscaled offset.
+- Fixed dense QBO diagonal double counting and preserved optional offsets.

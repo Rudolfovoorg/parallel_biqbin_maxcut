@@ -663,9 +663,13 @@ QUBO additionally supports:
 
 General BQP supports its own text and JSON representations.
 
-All supported optimization inputs require integer-valued coefficients or weights.
+Max-Cut weights and BQP equality constraints must be integer-valued.
 
-For triangular QUBO matrices, off-diagonal coefficients must be even under the current QUBO-to-Max-Cut transformation.
+QUBO and dense/sparse QBO objectives are symmetrized as `(Q + Q.T) / 2`.
+If the resulting coefficients are not integers, BiqBin tries multiplying the
+objective by two. Inputs that still have fractional coefficients are rejected.
+This accepts triangular QUBOs with odd off-diagonal coefficients. Reported QUBO
+and QBO objective values remain in the original units, including the original offset.
 
 See [Problem instance formats](doc/PROBLEM_INSTANCE_FORMATS.md) for complete examples.
 

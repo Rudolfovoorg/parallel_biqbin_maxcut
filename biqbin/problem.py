@@ -5,7 +5,12 @@ import numpy.typing as npt
 
 from biqbin.biqbin_module import interior_point_method_maxcut
 from biqbin.logging import logger
-from biqbin.utils import PrettyPrint, check_matrix_validity_setter_wrap, divide_matrix_by_gcd
+from biqbin.utils import (
+    PrettyPrint,
+    check_matrix_validity_setter_wrap,
+    divide_matrix_by_gcd,
+    symmetrize_qubo,
+)
 
 
 class ProblemMaxCut(PrettyPrint):
@@ -103,14 +108,13 @@ class ProblemQubo(ProblemMaxCut):
         else:
             super().__init__(self.qubo2maxcut(-Q), problem_name, optimize_input)
 
-    @check_matrix_validity_setter_wrap
     def qubo2maxcut(self, qubo: np.ndarray) -> np.ndarray:
         """Convert a QUBO matrix to a Max-Cut instance.
 
-        QUBO coefficients must be integer-valued. Since the conversion
-        symmetrizes Q as (Q + Q.T) / 2, triangular QUBO inputs must have
-        even off-diagonal coefficients so that the resulting Max-Cut
-        weights remain integer-valued.
+        Symmetrize as (Q + Q.T) / 2. If the coefficients are not integers,
+        multiply the objective by two and check again. ``objective_scale``
+        records this internal scaling; ``Q`` and reported QUBO values remain
+        in the original units. The constant offset is never scaled.
 
         Raises:
             ValueError: If the resulting Max-Cut matrix is not integer-valued.
@@ -121,7 +125,7 @@ class ProblemQubo(ProblemMaxCut):
             np.ndarray: adjacency matrix for max cut problem
         """
 
-        q_sym = 1 / 2 * (qubo.T + qubo)
+        q_sym, self.objective_scale = symmetrize_qubo(qubo)
 
         Qe_plus_c = -np.array([(np.sum(q_sym, 1))])
         np.fill_diagonal(q_sym, 0)
@@ -237,6 +241,7 @@ class ProblemBQP(ProblemMaxCut):
         self.b: np.ndarray = b.astype(np.int64)
 
         self.offset = offset
+        self.objective_scale = 1
         maxcut_adj, const_val, penalty, rho = self.process_bqp_input()
 
         self.penalty: float = penalty
@@ -244,6 +249,30 @@ class ProblemBQP(ProblemMaxCut):
         self.const_value: float = const_val
 
         super().__init__(maxcut_adj, problem_name, optimize_input)
+
+    @classmethod
+    def from_qubo(
+        cls,
+        Q: np.ndarray,
+        A: np.ndarray,
+        b: np.ndarray,
+        problem_name: str,
+        offset: float = 0,
+        optimize_input: bool = False,
+    ) -> "ProblemBQP":
+        """Construct an equality-constrained QBO with objective ``x.T @ Q @ x + offset``.
+
+        Symmetrize Q and multiply by two only if needed for integer coefficients.
+        ``F`` and ``c`` describe the internal scaled objective; divide their
+        objective value by ``objective_scale`` before adding the original offset.
+        Constraints retain the integer requirements of ``ProblemBQP``.
+        """
+        F, scale = symmetrize_qubo(Q)
+        c = F.diagonal().copy()
+        np.fill_diagonal(F, 0)
+        problem = cls(F, c, A, b, problem_name, offset=offset, optimize_input=optimize_input)
+        problem.objective_scale = scale
+        return problem
 
     def _summary_sections(self, verbose: bool) -> list[str]:
         sections = [
@@ -255,6 +284,7 @@ class ProblemBQP(ProblemMaxCut):
                             ("Variables", self.F.shape[0]),
                             ("Equality constraints", self.A.shape[0]),
                             ("Offset", self.offset),
+                            ("Objective scale", self.objective_scale),
                         ]
                     ),
                     self._format_array("F", self.F),

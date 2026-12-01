@@ -98,6 +98,8 @@ class SolutionQubo(SolutionMaxCut):
             self.solution_maxcut["solution"]
         )
 
+        # Q retains the original coefficients, so this also undoes any scaling
+        # used to make the native Max-Cut weights integer-valued.
         computed_val = float(problem.Q.dot(qubo_x).dot(qubo_x)) + self.problem.offset
         return {
             "computed_val": computed_val,
@@ -153,7 +155,8 @@ class SolutionBQP(SolutionMaxCut):
 
     ``solution["feasible_solution"]`` indicates whether a feasible assignment
     was recovered. When true, ``x`` is binary, satisfies ``A @ x == b``, and
-    ``computed_val`` includes the problem offset. Otherwise both are ``None``.
+    ``computed_val`` is in original objective units, including the offset.
+    Otherwise both are ``None``.
     ``maxcut_solution`` retains the underlying Max-Cut result.
     """
 
@@ -222,7 +225,9 @@ class SolutionBQP(SolutionMaxCut):
 
             if np.isclose(objective, bqp_obj_value):
                 bqp_result["x"] = candidate.tolist()
-                bqp_result["computed_val"] = bqp_obj_value + problem.offset
+                bqp_result["computed_val"] = (
+                    bqp_obj_value / problem.objective_scale + problem.offset
+                )
                 bqp_result["feasible_solution"] = True
                 bqp_result["offset"] = problem.offset
                 return bqp_result

@@ -36,6 +36,7 @@ def make_solution(kind, time_limit):
             const_value=20 if kind == "BQP infeasible" else 9,
             penalty=3,
             offset=7,
+            objective_scale=1,
             optimize_mc_adj_matrix=False,
         )
         solution = SolutionBQP(raw, problem)

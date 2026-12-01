@@ -96,3 +96,14 @@
 - Routed native solver and IPM diagnostics through INFO/DEBUG logging and removed verbosity-dependent extra heuristic evaluation.
 - Unified Max-Cut, QUBO, and BQP problem/solution summaries, with transformation details available in verbose output.
 - Added logging and summary tests and integrated them, along with the QPLIB integration target, into `make test`.
+- Added CI/CD pipeline with automated linting, MPI tests, Docker builds, and documentation validation.
+- Added Docker environments for development, testing, and runtime with MPICH and OpenMPI support.
+- Added regression tests for solver execution, MPI failures, logging, argument parsing, and output handling.
+- Fixed time-limit parsing to correctly interpret minutes and seconds.
+- Prevented multiple native solver executions within the same process.
+- Improved output file handling with collision-safe creation and automatic filename suffixes.
+- Added validation of supported constraints in sparse QBO input files.
+- Refactored BQP modules into the biqbin package and updated public imports.
+- Fixed BQP argument forwarding, output overwrite handling, and callback ownership.
+- Improved BQPSolver defaults and version reporting.
+- Updated installation instructions, API documentation, and CI usage guidance.

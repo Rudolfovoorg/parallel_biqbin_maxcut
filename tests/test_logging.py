@@ -182,7 +182,9 @@ init()
 rank = get_rank()
 directory = sys.argv[2] if rank == 1 and sys.argv[3] == 'directory' else sys.argv[1]
 configure_rank_logging(directory, rank)
-reduce_sum_mpi(1)
+# Keep healthy ranks inside MPI until the failing rank aborts the job.
+while True:
+    reduce_sum_mpi(1)
 """
     env = dict(os.environ, OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1")
     env.setdefault("OMPI_ALLOW_RUN_AS_ROOT", "1")

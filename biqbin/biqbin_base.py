@@ -555,12 +555,12 @@ class BQPSolver(MaxCutSolver):
     Every MPI rank must participate in ``compute()``.
     """
 
-    solver_name = "PyBiqBin-BQP"
+    solver_name = f"PyBiqBin-BQP {__version__}"
 
     def __init__(
         self,
         problem: ProblemBQP,
-        params: str,
+        params: str = "params",
         time_limit: int = 0,
         initial_estimate=None,
         collect_heuristic_root_data=False,

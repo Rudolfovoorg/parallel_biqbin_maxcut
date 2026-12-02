@@ -495,10 +495,16 @@ def run_repeated_solve_case(case: str, log_dir: Path) -> None:
     )
     from biqbin.biqbin_module import reduce_sum_mpi, run
 
+    rank = get_rank()
+    # Capture native fprintf(stderr, ...) directly: MPI_Abort can stop the
+    # launcher before it forwards a rank's final diagnostic.
+    log_dir.mkdir(parents=True, exist_ok=True)
+    with (log_dir / f"rank-{rank}.stderr.log").open("w") as stderr:
+        os.dup2(stderr.fileno(), 2)
+
     problem = ProblemQubo(np.diag([-2, 3]), 0, "first_solve", True)
     solver = QUBOSolver(problem)
     result = solver.compute()
-    rank = get_rank()
     if rank == 0:
         assert result.solution["computed_val"] == -2
         assert result.solution["x"] == [1, 0]

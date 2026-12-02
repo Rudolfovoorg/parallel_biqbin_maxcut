@@ -153,7 +153,13 @@ def test_mpi_failure_case(case: str, marker: str, tmp_path: Path) -> None:
 )
 def test_second_solve_aborts_with_clear_error(case, tmp_path):
     cp, log_dir = run_case(case, tmp_path, timeout=30)
-    diagnostics = f"returncode: {cp.returncode}\nstdout:\n{cp.stdout}\nstderr:\n{cp.stderr}"
+    rank_stderr = "\n".join(
+        f"{path.name}:\n{path.read_text()}" for path in sorted(log_dir.glob("rank-*.stderr.log"))
+    )
+    diagnostics = (
+        f"returncode: {cp.returncode}\nstdout:\n{cp.stdout}\nstderr:\n{cp.stderr}"
+        f"\nrank stderr:\n{rank_stderr}"
+    )
 
     assert len(marker_files(log_dir, "BIQBIN_TEST_FIRST_SOLVE_COMPLETED")) == 3, diagnostics
     assert cp.returncode != 0, diagnostics
@@ -161,8 +167,20 @@ def test_second_solve_aborts_with_clear_error(case, tmp_path):
     assert (
         "Fatal error: BiqBin currently supports only one solve per process. "
         "Start a new MPI job to solve another problem."
-    ) in cp.stderr, diagnostics
+    ) in rank_stderr, diagnostics
     assert "UNEXPECTED_SUCCESS" not in cp.stdout, diagnostics
+
+
+@pytest.mark.parametrize("native_error", ["", "Fatal error: unrelated failure\n"])
+def test_second_solve_requires_guard_diagnostic(tmp_path, monkeypatch, native_error):
+    """An abort alone must not pass when the native guard diagnostic is missing."""
+    for rank in range(3):
+        (tmp_path / f"rank{rank}.BIQBIN_TEST_FIRST_SOLVE_COMPLETED.marker").touch()
+    (tmp_path / "rank-0.stderr.log").write_text(native_error)
+    cp = subprocess.CompletedProcess([], 10, "", "")
+    monkeypatch.setattr(sys.modules[__name__], "run_case", lambda *args, **kwargs: (cp, tmp_path))
+    with pytest.raises(AssertionError):
+        test_second_solve_aborts_with_clear_error("repeat_same_solver", tmp_path)
 
 
 def test_timeout_is_failure_and_stops_process_group(tmp_path, monkeypatch):

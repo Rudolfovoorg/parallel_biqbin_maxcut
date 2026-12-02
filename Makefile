@@ -203,8 +203,7 @@ test-maxcut-python: clean-output
 test-qubo-python: clean-output
 	$(RUN_ENVS) $(MPI_RUN) $(MPI_PYTHON) biqbin_qubo.py tests/qubos/40/kcluster40_025_10_1.json -c
 	$(RUN_ENVS) $(MPI_RUN) $(MPI_PYTHON) biqbin_qubo.py tests/qubos/80/kcluster80_025_20_1.json -c
-	$(RUN_ENVS) $(MPI_RUN) $(MPI_PYTHON) biqbin_qubo.py tests/qplib/5881.qplib --format=qplib -c
-	$(PYTHON) -m pytest tests/test_biqbin_output.py --behavior-report=$(TEST_RESULTS_DIR)/behavior/$@.txt $(if $(JUNIT_DIR),--junitxml=$(JUNIT_DIR)/$@-test_biqbin_output.xml) -v -s --no-header --instances tests/qubos/40/kcluster40_025_10_1.json tests/qubos/80/kcluster80_025_20_1.json tests/qplib/5881.qplib
+	$(PYTHON) -m pytest tests/test_biqbin_output.py --behavior-report=$(TEST_RESULTS_DIR)/behavior/$@.txt $(if $(JUNIT_DIR),--junitxml=$(JUNIT_DIR)/$@-test_biqbin_output.xml) -v -s --no-header --instances tests/qubos/40/kcluster40_025_10_1.json tests/qubos/80/kcluster80_025_20_1.json
 	$(PYTHON) -m pytest tests/test_qubo.py $(if $(JUNIT_DIR),--junitxml=$(JUNIT_DIR)/$@-test_qubo.xml) -v -s --no-header
 
 test-qubo-qplib: clean-output

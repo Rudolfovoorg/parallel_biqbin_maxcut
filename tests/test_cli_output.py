@@ -48,6 +48,10 @@ def test_cli_overwrite_and_numbered_output(tmp_path, script, instance, section):
             command + list(flags), env=env, capture_output=True, text=True, timeout=35
         )
         assert result.returncode == 0, result.stdout + result.stderr
+        # All three unscaled problem types record an explicit scale of one.
+        saved = json.loads(output.read_text())
+        assert saved["meta_data"]["parameters"]["objective_scale"] == 1
+        assert "gcd" in saved["meta_data"]["parameters"]
 
     run()
     original = output.read_bytes()

@@ -376,17 +376,34 @@ Coverage is currently informational; the CI pipeline does not enforce a minimum 
 ### Continuous integration
 
 GitHub Actions runs automated checks when a pull request targeting any branch
-is opened, reopened, or updated with new commits. Pushes to branches without an
-open pull request do not run CI. Manual runs are also supported through
-`workflow_dispatch`.
+is opened, reopened, or updated with new commits. Pushes to `main`, including
+merges, also run CI. Other branches run CI through their pull requests.
+Manual runs are supported through `workflow_dispatch`.
 
-These checks provide results before merging. Merging or closing a pull request
-does not start another run.
+Pull requests targeting `main` must increase `__version__` in
+`biqbin/biqbin_base.py` above the version in the target revision. Versions use
+`MAJOR.MINOR.PATCH`; unchanged versions, downgrades, and malformed versions fail.
+This policy applies to every PR into `main`, including documentation-only changes.
+The check reads the Python source without importing BiqBin or building MPI code.
+
+To enforce this before merging, configure GitHub's branch protection for `main`
+to require pull requests, the **Version increase** status check, and branches to
+be up to date before merging. The up-to-date requirement prevents two PRs from
+reusing the same version after one merges. The workflow alone does not configure
+these repository settings. The version check runs on PRs into `main`; the other
+checks also run after merges and on manual runs.
+
+To check locally against an available Git revision:
+
+```bash
+python scripts/check_version.py origin/main
+```
 
 The workflow includes:
 
 | Job | Environment | Checks |
 |---|---|---|
+| Version increase | Python 3.12 | Version exceeds the target revision for PRs into `main` |
 | Ruff | Python 3.12 | Linting and formatting |
 | Documentation | Python 3.12 | Strict Zensical build |
 | Full regression suite | Python 3.12 + MPICH | Complete tests, Python coverage and JUnit |

@@ -1,4 +1,4 @@
-__version__ = "2.0.5"
+__version__ = "3.0.0"
 
 from logging import INFO
 from typing import ClassVar
@@ -448,6 +448,7 @@ class MaxCutSolver(PrettyPrint):
             "time_limit": self.time_limit if self.time_limit > 0 else None,
             "optimized": self.problem.optimize_mc_adj_matrix,
             "gcd": self.problem.gcd,
+            "objective_scale": getattr(self.problem, "objective_scale", 1),
         }
         if self.initial_estimate_solution is not None:
             raw_result["meta_data"]["initial_estimate_solution"] = (

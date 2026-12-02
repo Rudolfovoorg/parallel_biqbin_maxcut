@@ -264,6 +264,7 @@ test-expected-failure:
 
 test-coverage-gaps:
 	$(PYTHON) -m pytest \
+		tests/test_version_check.py \
 		tests/test_bqp_initial_estimate.py \
 		tests/test_time_limit_parsing.py \
 		tests/test_utils_extra.py \

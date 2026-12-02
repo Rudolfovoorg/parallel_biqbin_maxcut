@@ -99,11 +99,18 @@
 - Added CI/CD pipeline with automated linting, MPI tests, Docker builds, and documentation validation.
 - Added Docker environments for development, testing, and runtime with MPICH and OpenMPI support.
 - Added regression tests for solver execution, MPI failures, logging, argument parsing, and output handling.
-- Fixed time-limit parsing to correctly interpret minutes and seconds.
-- Prevented multiple native solver executions within the same process.
-- Improved output file handling with collision-safe creation and automatic filename suffixes.
-- Added validation of supported constraints in sparse QBO input files.
-- Refactored BQP modules into the biqbin package and updated public imports.
+- Fixed -t MM:SS to mean minutes:seconds instead of hours:minutes. For example,
+  -t 01:30 now means 90 seconds; use -t 01:30:00 or -t 90 for 90 minutes.
+- A second native solve in the same process now aborts the MPI job with a clear
+  error. Start a fresh MPI job for each solve.
+- Output files use the first available _N suffix with collision-safe creation,
+  rather than counting existing matches; existing files are preserved by default.
+- Sparse QBO input requires exactly one block of linear equality constraints.
+  Zero or multiple linear blocks, inequalities, and quadratic constraints are rejected.
+- Moved BQP problem/solution classes into biqbin/problem.py and biqbin/solution.py,
+  and BQPSolver into biqbin/biqbin_base.py. Use package imports such as
+  from biqbin import ProblemBQP, SolutionBQP, BQPSolver. The entry-point script
+  still imports BQPSolver, so from biqbin_bqp import BQPSolver remains available.
 - Fixed BQP argument forwarding, output overwrite handling, and callback ownership.
 - Improved BQPSolver defaults and version reporting.
 - Updated installation instructions, API documentation, and CI usage guidance.
@@ -112,3 +119,13 @@
   Reported objective values use the original units and offset. Previously,
   QBO results could use doubled coefficients with an unscaled offset.
 - Fixed dense QBO diagonal double counting and preserved optional offsets.
+- Added a Version increase CI check for every pull request targeting main:
+  MAJOR.MINOR.PATCH must increase relative to the target revision. Unchanged,
+  lower, or malformed versions fail. Enforcing the check requires GitHub branch
+  protection, including the requirement to keep pull requests up to date.
+- CI also runs on pushes to main, including merges.
+- Saved result metadata now includes objective_scale alongside gcd, using 1 for
+  unscaled objectives and 2 for doubled QUBO/QBO objectives. Reported objectives
+  remain in original units, including the original offset.
+- Added regression coverage for version comparisons and saved scaling metadata.
+- Updated the Python solver version from 2.0.5 to 3.0.0.

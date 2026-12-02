@@ -210,7 +210,11 @@ def test_mpi_reports_original_objective(tmp_path, fmt, scale, optimize):
     ]
     completed = subprocess.run(command, env=env, capture_output=True, text=True, timeout=35)
     assert completed.returncode == 0, completed.stdout + completed.stderr
-    result = json.loads(output.read_text())["qubo" if qubo else "bqp"]
+    saved = json.loads(output.read_text())
+    parameters = saved["meta_data"]["parameters"]
+    assert parameters["objective_scale"] == scale
+    assert "gcd" in parameters
+    result = saved["qubo" if qubo else "bqp"]
     x = np.array(result["x"])
     assert np.all((x == 0) | (x == 1))
     candidates = [x for x in assignments(len(Q)) if qubo or sum(x) == 1]

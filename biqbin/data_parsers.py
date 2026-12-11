@@ -1,8 +1,9 @@
 import json
 from abc import ABC, abstractmethod
+from argparse import ArgumentParser, Namespace
 from contextlib import contextmanager
 from os.path import lexists
-from typing import Literal
+from typing import ClassVar, Literal, Self
 
 import numpy as np
 import scipy as sp
@@ -18,6 +19,9 @@ class FromFile(ABC):
     that takes a filename and returns a ProblemMaxCut or it's subclass (i.e. ProblemQubo)
     """
 
+    problem_class: ClassVar[type[ProblemMaxCut]] = ProblemMaxCut
+    """Problem class that ``read()`` returns."""
+
     def __init__(
         self, filename: str, problem_name: str | None = None, optimize_input: bool = False
     ) -> None:
@@ -30,6 +34,27 @@ class FromFile(ABC):
         self.filename = filename
         self.problem_name = problem_name if problem_name is not None else filename
         self.optimize_input = optimize_input
+
+    @classmethod
+    def register_arguments(cls, parser: ArgumentParser) -> None:
+        """Add the command-line options owned by the reader.
+
+        Args:
+            parser: Parser or argument group to add the options to.
+        """
+        parser.add_argument("problem_instance", help="Path to the problem instance file")
+
+    @classmethod
+    def from_args(cls, args: Namespace) -> Self:
+        """Build the reader from parsed command-line arguments.
+
+        Args:
+            args: Parsed command-line arguments.
+
+        Returns:
+            The reader for ``args.problem_instance``.
+        """
+        return cls(args.problem_instance)
 
     @abstractmethod
     def read(self) -> ProblemMaxCut: ...
@@ -150,6 +175,8 @@ class MaxCutFromEdgeWeights(FromFile):
 class QuboFromJson(FromFile):
     """QUBO data parser for scipy sparse coo matrix in JSON format. Json must have a 'qubo' key and a scipy sparse.coo_matrix as value."""
 
+    problem_class = ProblemQubo
+
     def read(self) -> ProblemQubo:
         """Read from the given filename and return the ProblemQubo used by the QuboSolver.
         .
@@ -175,6 +202,8 @@ class QuboFromJson(FromFile):
 class QuboFromMatrixMarket(FromFile):
     """QUBO data parser for MatrixMarket file format. Supports sparse and dense matrix formats."""
 
+    problem_class = ProblemQubo
+
     def read(self) -> ProblemQubo:
         """Read a QUBO instance from MatrixMarket format.
 
@@ -196,6 +225,8 @@ class QuboFromMatrixMarket(FromFile):
 
 class QuboFromEdgeWeights(MaxCutFromEdgeWeights):
     """Qubo data parser in Stanford Gset format style https://web.stanford.edu/~yyye/yyye/Gset/"""
+
+    problem_class = ProblemQubo
 
     def read(self) -> ProblemQubo:
         """Read Qubo edge weight file (Stanford GSet format: https://web.stanford.edu/~yyye/yyye/Gset/) and return the QuboProblem instance.
@@ -229,6 +260,8 @@ class QuboFromQPLIB(FromFile):
     """File reader for QPLIB instances https://qplib.zib.de/,
     only unconstrained binary problems are allowed.
     """
+
+    problem_class = ProblemQubo
 
     def read(self) -> ProblemQubo:
         """Reads qplib input file and constructs a QUBO problem.
@@ -280,6 +313,51 @@ class ToFile(ABC):
     """Base abstract class for saving the solution to disk. All subclasses must implenent the
     `write` method that takes a solution and saves it as file.
     """
+
+    cli_write_options: ClassVar[dict[str, bool]] = {"with_metadata": True}
+    """Extra keyword arguments ``write_from_args`` passes to ``write``."""
+
+    @classmethod
+    def register_arguments(cls, parser: ArgumentParser) -> None:
+        """Add the command-line options owned by the writer.
+
+        Args:
+            parser: Parser or argument group to add the options to.
+        """
+        parser.add_argument(
+            "-w",
+            "--overwrite",
+            action="store_true",
+            help="overwrite output.json instead of labeling with _NUMBER",
+        )
+        parser.add_argument("-o", "--output", help="set custom output file path")
+
+    @classmethod
+    def from_args(cls, args: Namespace, solution: SolutionMaxCut) -> Self:
+        """Build the writer from parsed command-line arguments.
+
+        Args:
+            args: Parsed command-line arguments.
+            solution: Solution to write.
+
+        Returns:
+            The writer for ``solution``.
+        """
+        return cls(solution)
+
+    def write_from_args(self, args: Namespace) -> None:
+        """Write the solution where the command-line arguments say.
+
+        The path is ``args.output`` if given, else ``<args.problem_instance>.output``.
+
+        Args:
+            args: Parsed command-line arguments.
+        """
+        self.write(
+            args.output or f"{args.problem_instance}.output",
+            overwrite=args.overwrite,
+            **self.cli_write_options,
+        )
 
     @abstractmethod
     def write(self, filename: str, overwrite: bool = False, with_metadata: bool = True) -> None: ...
@@ -353,6 +431,11 @@ class MaxCutSolutionToJson(ToFile):
 class QuboSolutionToJson(ToFile):
     """Helper class to save QUBO solution as json file."""
 
+    cli_write_options: ClassVar[dict[str, bool]] = {
+        "with_metadata": True,
+        "with_maxcut_solution": True,
+    }
+
     def __init__(self, solution: SolutionQubo) -> None:
         self.solution: SolutionQubo = solution
 
@@ -388,6 +471,8 @@ FileDataSection = Literal["F", "c", "A", "b"]
 
 
 class BQPFromQBODense(FromFile):
+    problem_class = ProblemBQP
+
     def read(self) -> ProblemBQP:
         with open(self.filename) as f:
             data = json.load(f)
@@ -409,6 +494,8 @@ class BQPFromQBOSparse(FromFile):
     Quadratic constraints and additional linear blocks are rejected rather than
     silently omitted. Combine all equality rows into one block before loading.
     """
+
+    problem_class = ProblemBQP
 
     def read(self):
         data, Q, lin, quad = self._load_qbo_new_format(self.filename)
@@ -487,6 +574,8 @@ class BQPFromBQPFile(FromFile):
     Read the custom BQP file format, defined in https://github.com/Rudolfovoorg/parallel_biqbin_maxcut/blob/main/doc/BQP_INPUT_EXAMPLE.md
     """
 
+    problem_class = ProblemBQP
+
     def read(self) -> ProblemBQP:
         with open(self.filename, "r") as f:
             lines = f.readlines()
@@ -558,6 +647,8 @@ class BQPFromJson(FromFile):
     Reads and parses BQP JSON file.
     """
 
+    problem_class = ProblemBQP
+
     def read(self) -> ProblemBQP:
         """Read the bqp json file and return a ProblemBQP class instance that SolverBQP can read."""
 
@@ -599,6 +690,11 @@ class BQPFromJson(FromFile):
 
 
 class BQPToJson(ToFile):
+    cli_write_options: ClassVar[dict[str, bool]] = {
+        "with_metadata": True,
+        "with_maxcut_solution": True,
+    }
+
     def __init__(self, solution: SolutionBQP) -> None:
         self.solution: SolutionBQP = solution
 

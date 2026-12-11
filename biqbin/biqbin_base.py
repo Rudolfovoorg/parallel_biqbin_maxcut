@@ -1,11 +1,14 @@
 __version__ = "3.0.0"
 
+import json
+from argparse import SUPPRESS, ArgumentParser, Namespace
 from logging import INFO
-from typing import ClassVar
+from typing import ClassVar, Self
 
 import numpy as np
 import numpy.typing as npt
 
+from biqbin.arguments import DeprecatedAlias, parse_time_limit
 from biqbin.biqbin_module import (
     BabNode,
     Problem,
@@ -32,6 +35,7 @@ class MaxCutSolver(PrettyPrint):
     """Default MaxCut Biqbin Python Wrapper, solves the MaxCut problem."""
 
     solver_name: ClassVar[str] = f"PyBiqBin-MaxCut {__version__}"
+    solution_class: ClassVar[type[SolutionMaxCut]] = SolutionMaxCut
 
     # Biqbin solution has 1 element less than the problem size, the last elemenent is assumed to be 0
     _MC_OFFSET: ClassVar[int] = 1
@@ -125,16 +129,95 @@ class MaxCutSolver(PrettyPrint):
     def problem(self) -> ProblemMaxCut:
         return self.__problem
 
+    @classmethod
+    def register_arguments(cls, parser: ArgumentParser) -> None:
+        """Add the command-line options owned by the solver.
+
+        Args:
+            parser: Parser or argument group to add the options to.
+        """
+        parser.add_argument("-s", "--solution", help="file path to an initial solution")
+        parser.add_argument(
+            "-c",
+            "--collect-root-data",
+            action="store_true",
+            help="collect heuristic and sdp data on root node (time taken and value returned)",
+        )
+        parser.add_argument(
+            "--collect-heur-data",
+            action=DeprecatedAlias,
+            dest="collect_root_data",
+            const=True,
+            replacement="--collect-root-data",
+            help=SUPPRESS,
+        )
+        parser.add_argument(
+            "-p",
+            "--params",
+            default="params",
+            help='custom parameters file path (default: "params")',
+        )
+        # time limit format taken from SLURM docs https://slurm.schedmd.com/sbatch.html
+        parser.add_argument(
+            "-t",
+            "--time",
+            default="0",
+            type=parse_time_limit,
+            help='set running time limit; acceptable time formats include "minutes", "minutes:seconds", "hours:minutes:seconds", "days-hours", "days-hours:minutes" and "days-hours:minutes:seconds"',
+        )
+
+    @classmethod
+    def from_args(cls, args: Namespace, problem: ProblemMaxCut, **kwargs) -> Self:
+        """Build the solver from parsed command-line arguments.
+
+        Call after ``biqbin.init()``. On MPI rank 0 the initial estimate is loaded from
+        ``args.solution`` (if given); other ranks pass ``None``.
+
+        Args:
+            args: Parsed command-line arguments.
+            problem: Problem to solve.
+            **kwargs: Extra keyword arguments forwarded to the constructor.
+
+        Returns:
+            The solver instance.
+
+        Raises:
+            OSError: On rank 0, if the file given by ``-s`` cannot be opened.
+            json.JSONDecodeError: On rank 0, if that file is not valid JSON.
+            KeyError: On rank 0, if that file has no ``initial_estimate`` key.
+        """
+        initial_estimate = None
+        if get_rank() == 0 and args.solution:
+            with open(args.solution, "r") as f:
+                initial_estimate = np.array(json.load(f)["initial_estimate"])
+        return cls(
+            problem,
+            params=args.params,
+            time_limit=args.time,
+            initial_estimate=initial_estimate,
+            collect_heuristic_root_data=args.collect_root_data,
+            collect_sdp_bound_root_data=args.collect_root_data,
+            **kwargs,
+        )
+
+    def solve(self) -> dict | None:
+        """Run the solver collectively on every MPI rank.
+
+        Returns:
+            dict | None: The raw result dict on MPI rank 0, ``None`` on workers.
+        """
+        return self._run_solver()
+
     def compute(self) -> SolutionMaxCut | None:
         """Compute the MaxCut solution using Biqbin
 
         Returns:
             SolutionMaxCut | None: Returns the solution class on MPI rank == 0.
         """
-        biqbin_result = self._run_solver()
+        biqbin_result = self.solve()
 
         if biqbin_result is not None:
-            return SolutionMaxCut(biqbin_result, self.problem)
+            return self.solution_class(biqbin_result, self.problem)
         else:
             return None
 
@@ -502,6 +585,7 @@ class QUBOSolver(MaxCutSolver):
     """
 
     solver_name = f"PyBiqBin-QUBO {__version__}"
+    solution_class = SolutionQubo
 
     def __init__(
         self,
@@ -540,10 +624,10 @@ class QUBOSolver(MaxCutSolver):
         Returns:
             SolutionQubo: solution class for QUBO problem. returns None if MPI rank != 0.
         """
-        biqbin_result = self._run_solver()
+        biqbin_result = self.solve()
 
         if biqbin_result is not None:
-            return SolutionQubo(biqbin_result, self.problem)
+            return self.solution_class(biqbin_result, self.problem)
         else:
             return None
 
@@ -557,6 +641,7 @@ class BQPSolver(MaxCutSolver):
     """
 
     solver_name = f"PyBiqBin-BQP {__version__}"
+    solution_class = SolutionBQP
 
     def __init__(
         self,
@@ -593,9 +678,9 @@ class BQPSolver(MaxCutSolver):
             SolutionBQP | None: Result on MPI rank 0; ``None`` on workers.
                 Check ``solution["feasible_solution"]`` before using ``x``.
         """
-        result = self._run_solver()
+        result = self.solve()
         if result is not None:
-            return SolutionBQP(result, self.problem)
+            return self.solution_class(result, self.problem)
 
     def _initial_estimate_bqp_to_maxcut(self, bqp_x):
         """Transforms the BQP solution vector to a Max-Cut vector.

@@ -129,3 +129,16 @@
   remain in original units, including the original offset.
 - Added regression coverage for version comparisons and saved scaling metadata.
 - Updated the Python solver version from 2.0.5 to 3.0.0.
+- Added register_arguments and from_args classmethods to the reader (FromFile),
+  problem (ProblemMaxCut), solver (MaxCutSolver), solution (SolutionMaxCut) and
+  writer (ToFile, which also gained write_from_args). Each component now
+  declares and reads its own command-line arguments. Nothing calls them yet:
+  the CLI scripts and biqbin/argparsers.py are unchanged, so there is no
+  user-visible change.
+- Added problem_class on the readers and solution_class on the solvers, and a
+  new MaxCutSolver.solve() that returns the raw result dict. compute() in the
+  MaxCut, QUBO and BQP solvers now builds its solution from solve() and returns
+  the same objects as before.
+- Added biqbin/arguments.py with parse_time_limit and DeprecatedAlias, and
+  tests/test_pipeline.py covering the new hooks. tests/test_time_limit_parsing.py
+  now tests parse_time_limit from biqbin.arguments.

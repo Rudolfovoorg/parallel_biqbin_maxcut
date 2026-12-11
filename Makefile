@@ -270,6 +270,7 @@ test-coverage-gaps:
 		tests/test_objective_scaling.py \
 		tests/test_cli_output.py \
 		tests/test_output_paths.py \
+		tests/test_pipeline.py \
 		$(if $(JUNIT_DIR),--junitxml=$(JUNIT_DIR)/$@.xml) \
 		-v --no-header
 
@@ -314,13 +315,13 @@ docker-shell: docker
 		$(IMAGE):$(TAG) /bin/bash
 
 lint:
-	$(RUFF) check .
+	$(RUFF) check . --no-cache
 
 format:
-	$(RUFF) format .
+	$(RUFF) format . --no-cache
 
 format-check:
-	$(RUFF) format --check .
+	$(RUFF) format --check . --no-cache
 
 test-unit: all test-logging test-summaries test-parsers test-coverage-gaps
 	$(RUN_ENVS) $(PYTHON) -m pytest tests/test_maxcut.py tests/test_qubo.py tests/test_bqp.py $(if $(JUNIT_DIR),--junitxml=$(JUNIT_DIR)/$@-solvers.xml) -v --no-header

@@ -3,6 +3,7 @@
 from argparse import ArgumentTypeError
 
 import pytest
+
 from biqbin.arguments import parse_time_limit
 
 

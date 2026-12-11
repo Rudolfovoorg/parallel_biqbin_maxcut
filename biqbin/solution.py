@@ -1,6 +1,7 @@
 """Solver results in Max-Cut, QUBO, and BQP variable spaces."""
 
-from typing import Any
+from argparse import ArgumentParser, Namespace
+from typing import Any, Self
 
 import numpy as np
 
@@ -25,6 +26,30 @@ class SolutionMaxCut(PrettyPrint):
         self.__problem: ProblemMaxCut = problem
         self.__solution: dict = biqbin_result["maxcut"]
         self.meta_data: dict = biqbin_result["meta_data"]
+
+    @classmethod
+    def register_arguments(cls, parser: ArgumentParser) -> None:
+        """Add the command-line options owned by the solution (none by default).
+
+        Subclasses override this to add their own options.
+
+        Args:
+            parser: Parser or argument group to add the options to.
+        """
+
+    @classmethod
+    def from_args(cls, args: Namespace, result: dict, problem: ProblemMaxCut) -> Self:
+        """Build the solution from the raw solver result.
+
+        Args:
+            args: Parsed command-line arguments.
+            result: Raw result dict returned by the solver on rank 0.
+            problem: Problem that was solved.
+
+        Returns:
+            The solution instance.
+        """
+        return cls(result, problem)
 
     @property
     def solution(self) -> dict:

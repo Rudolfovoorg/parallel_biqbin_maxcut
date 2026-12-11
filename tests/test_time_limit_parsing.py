@@ -3,8 +3,7 @@
 from argparse import ArgumentTypeError
 
 import pytest
-
-from biqbin.argparsers import ArgParserMaxCut
+from biqbin.arguments import parse_time_limit
 
 
 @pytest.mark.parametrize(
@@ -25,15 +24,15 @@ from biqbin.argparsers import ArgParserMaxCut
     ],
 )
 def test_parse_time_limit(value, seconds):
-    assert ArgParserMaxCut().parse_time_limit(value) == seconds
+    assert parse_time_limit(value) == seconds
 
 
 def test_parse_time_limit_rejects_too_many_components():
     with pytest.raises(ArgumentTypeError, match="Invalid time format"):
-        ArgParserMaxCut().parse_time_limit("1:2:3:4")
+        parse_time_limit("1:2:3:4")
 
 
 @pytest.mark.parametrize("value", ["", "-1", "1:-1", "1-2-3", "1::2", "1:", "abc", "1.5", "1-"])
 def test_parse_time_limit_rejects_malformed_or_negative_values(value):
     with pytest.raises(ArgumentTypeError, match="Invalid time format"):
-        ArgParserMaxCut().parse_time_limit(value)
+        parse_time_limit(value)

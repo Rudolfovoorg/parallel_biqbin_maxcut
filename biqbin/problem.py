@@ -1,5 +1,8 @@
 """Problem definitions and their Max-Cut reformulations."""
 
+from argparse import ArgumentParser, Namespace
+from typing import TYPE_CHECKING, Self
+
 import numpy as np
 import numpy.typing as npt
 
@@ -11,6 +14,9 @@ from biqbin.utils import (
     divide_matrix_by_gcd,
     symmetrize_qubo,
 )
+
+if TYPE_CHECKING:
+    from biqbin.data_parsers import FromFile
 
 
 class ProblemMaxCut(PrettyPrint):
@@ -34,6 +40,45 @@ class ProblemMaxCut(PrettyPrint):
         self.optimize_mc_adj_matrix = optimize_mc_adj_matrix
         self.gcd: int = 1
         self.maxcut_adjacency_matrix = maxcut_adjacency_matrix
+
+    @classmethod
+    def register_arguments(cls, parser: ArgumentParser) -> None:
+        """Add the command-line options owned by the problem.
+
+        Args:
+            parser: Parser or argument group to add the options to.
+        """
+        parser.add_argument(
+            "-O",
+            "--optimize",
+            action="store_true",
+            help="Divides the final input matrix values by their GCD",
+        )
+
+    @classmethod
+    def from_args(cls, args: Namespace, reader: "FromFile") -> Self:
+        """Build the problem by reading the instance with ``reader``.
+
+        The reader builds the problem inside ``read()``, so the problem's own option
+        (``args.optimize``) is handed to it before reading.
+
+        Args:
+            args: Parsed command-line arguments.
+            reader: File reader for the problem instance.
+
+        Returns:
+            The problem read by ``reader``.
+
+        Raises:
+            TypeError: If the reader returns something that is not an instance of ``cls``.
+        """
+        reader.optimize_input = args.optimize
+        problem = reader.read()
+        if not isinstance(problem, cls):
+            raise TypeError(
+                f"{reader!r} returned {type(problem).__name__}, expected {cls.__name__}"
+            )
+        return problem
 
     @property
     def maxcut_adjacency_matrix(self) -> npt.NDArray[np.floating | np.integer]:

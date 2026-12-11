@@ -270,6 +270,7 @@ test-coverage-gaps:
 		tests/test_objective_scaling.py \
 		tests/test_cli_output.py \
 		tests/test_output_paths.py \
+		tests/test_pipeline.py \
 		$(if $(JUNIT_DIR),--junitxml=$(JUNIT_DIR)/$@.xml) \
 		-v --no-header
 

@@ -151,3 +151,8 @@
   options by component.
 - -o "" now means the default output path in every script, and biqbin_bqp.py no
   longer logs a separate "Initial solution:" line at INFO.
+- An error during setup (log directory, instance file, -s file or solver
+  construction) on any rank now prints the rank and the error, and aborts the
+  MPI job with code 10. Before, an error on one rank could leave the job
+  hanging. Bad content in the -s file is reported as "cannot read initial
+  solution" with the file's path.

@@ -183,13 +183,19 @@ class MaxCutSolver(PrettyPrint):
 
         Raises:
             OSError: On rank 0, if the file given by ``-s`` cannot be opened.
-            json.JSONDecodeError: On rank 0, if that file is not valid JSON.
-            KeyError: On rank 0, if that file has no ``initial_estimate`` key.
+            ValueError: On rank 0, if that file is not valid JSON or has no usable
+                ``initial_estimate`` entry.
         """
         initial_estimate = None
         if get_rank() == 0 and args.solution:
-            with open(args.solution, "r") as f:
-                initial_estimate = np.array(json.load(f)["initial_estimate"])
+            try:
+                with open(args.solution, "r") as f:
+                    initial_estimate = np.array(json.load(f)["initial_estimate"])
+            except (ValueError, KeyError, TypeError) as error:
+                raise ValueError(
+                    f"cannot read initial solution '{args.solution}': "
+                    f"{type(error).__name__}: {error}"
+                ) from error
         return cls(
             problem,
             params=args.params,

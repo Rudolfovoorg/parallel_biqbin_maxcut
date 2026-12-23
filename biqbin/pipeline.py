@@ -6,6 +6,8 @@ parsed arguments with ``from_args``.
 """
 
 import logging
+import sys
+import traceback
 import warnings
 from argparse import (
     SUPPRESS,
@@ -20,6 +22,7 @@ from pathlib import Path
 
 from biqbin import get_rank, init
 from biqbin.biqbin_base import BQPSolver, MaxCutSolver, QUBOSolver
+from biqbin.biqbin_module import abort_mpi
 from biqbin.data_parsers import (
     BQPFromBQPFile,
     BQPFromJson,
@@ -212,6 +215,9 @@ class Pipeline:
     def run(self, args: Namespace) -> int:
         """Initialize MPI and run every stage; only rank 0 prints and writes the solution.
 
+        An error on any rank before the solve (rank logging, reader, problem or solver) is
+        printed to stderr and aborts the MPI job with code 10, so peers cannot hang.
+
         Args:
             args: Arguments returned by ``parse_args``.
 
@@ -223,10 +229,23 @@ class Pipeline:
         """
         init()
         rank = get_rank()
-        configure_rank_logging(args.log_dir, rank)
-        reader = self.reader.from_args(args)
-        problem = self.reader.problem_class.from_args(args, reader)
-        solver = self.solver.from_args(args, problem)
+        try:
+            configure_rank_logging(args.log_dir, rank)
+            reader = self.reader.from_args(args)
+            problem = self.reader.problem_class.from_args(args, reader)
+            solver = self.solver.from_args(args, problem)
+        except BaseException as error:  # a component's sys.exit would also leave peers waiting
+            try:
+                print(
+                    f"BiqBin rank {rank}: {type(error).__name__}: {error}",
+                    traceback.format_exc(),
+                    sep="\n",
+                    file=sys.stderr,
+                    flush=True,
+                )
+            finally:
+                abort_mpi(10)
+            raise
         result = solver.solve()
         if rank == 0:
             if result is None:

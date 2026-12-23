@@ -219,3 +219,47 @@ def test_compute_uses_its_own_callbacks(tmp_path):
     diagnostics = f"returncode: {cp.returncode}\nstdout:\n{cp.stdout}\nstderr:\n{cp.stderr}"
     assert cp.returncode == 0, diagnostics
     assert len(marker_files(log_dir, "BIQBIN_TEST_CALLBACK_OWNER_PASSED")) == 3, diagnostics
+
+
+def test_cli_setup_error_on_rank0_ends_the_job(tmp_path):  # AC-E3
+    missing = tmp_path / "missing.json"
+    output = tmp_path / "result.json"
+    env = dict(
+        os.environ,
+        OPENBLAS_NUM_THREADS="1",
+        OMP_NUM_THREADS="1",
+        GOTO_NUM_THREADS="1",
+        OMPI_ALLOW_RUN_AS_ROOT="1",
+        OMPI_ALLOW_RUN_AS_ROOT_CONFIRM="1",
+        OMPI_MCA_rmaps_base_oversubscribe="1",
+    )
+    command = [
+        "timeout",
+        "--kill-after=3s",
+        "25s",
+        MPIEXEC,
+        "-n",
+        "3",
+        # One stderr file per rank: MPI_Abort can stop the launcher before it forwards the message.
+        "sh",
+        "-c",
+        'directory=$1; shift; exec "$@" 2>"$directory/$$.stderr.log"',
+        "sh",
+        str(tmp_path),
+        sys.executable,
+        "biqbin_qubo.py",
+        "tests/custom_solvers_results/small_example_qubo.json",
+        "-s",
+        str(missing),
+        "-o",
+        str(output),
+    ]
+    cp = subprocess.run(command, env=env, capture_output=True, text=True, timeout=35)
+    rank_stderr = [path.read_text() for path in tmp_path.glob("*.stderr.log")]
+    diagnostics = "\n".join([f"returncode: {cp.returncode}", cp.stdout, cp.stderr, *rank_stderr])
+
+    assert cp.returncode not in (0, 124, 137), diagnostics
+    assert any(
+        "BiqBin rank 0: FileNotFoundError" in text and str(missing) in text for text in rank_stderr
+    ), diagnostics
+    assert not output.exists(), diagnostics

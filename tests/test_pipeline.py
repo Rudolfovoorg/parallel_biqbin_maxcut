@@ -1027,3 +1027,47 @@ def test_help_in_short_cluster(capsys):  # AC-S3
         pipeline_parse("maxcut", ["x.json", "-vh"])
     assert exit_info.value.code == 0
     assert "mpirun [-n N] python3 biqbin_maxcut.py" in capsys.readouterr().out
+
+
+# ============================================================ group 4: abort on setup errors
+
+
+@pytest.mark.parametrize(
+    ("component", "rank", "error"),
+    [("reader", 1, ValueError("boom")), ("solver", 0, SystemExit("boom"))],
+)
+def test_run_setup_error_reports_and_aborts(
+    monkeypatch, run_calls, capsys, component, rank, error
+):  # AC-E1
+    def fail(*args):
+        raise error
+
+    aborts = []
+    pipeline = recording_pipeline(run_calls, None)
+    monkeypatch.setattr(getattr(pipeline, component), "from_args", fail)
+    monkeypatch.setattr("biqbin.pipeline.get_rank", lambda: rank)
+    monkeypatch.setattr(
+        "biqbin.pipeline.abort_mpi", lambda code: aborts.append((code, capsys.readouterr().err))
+    )
+
+    with pytest.raises(type(error)) as raised:
+        pipeline.run(Namespace(log_dir=None, verbose=0))
+
+    assert raised.value is error
+    assert [code for code, _ in aborts] == [10]
+    stderr = aborts[0][1]
+    assert f"BiqBin rank {rank}: {type(error).__name__}: boom" in stderr
+    assert "Traceback" in stderr
+    assert "solve" not in run_calls
+
+
+@pytest.mark.parametrize("content", ["not json", "{}", "[1, 0]"])
+def test_solver_from_args_bad_solution_content_names_the_file(rank, tmp_path, content):  # AC-E2
+    rank(0)
+    path = tmp_path / "start.json"
+    path.write_text(content)
+    args = parse(["-s", str(path)], RecordingSolver)
+    with pytest.raises(ValueError) as raised:
+        RecordingSolver.from_args(args, "p")
+    assert "cannot read initial solution" in str(raised.value)
+    assert str(path) in str(raised.value)

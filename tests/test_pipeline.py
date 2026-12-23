@@ -5,8 +5,10 @@ strings, defaults, help texts and ``nargs``/``const``/``metavar``.
 """
 
 import argparse
+import dataclasses
 import inspect
 import json
+import logging
 import warnings
 from argparse import SUPPRESS, ArgumentParser, Namespace
 from types import SimpleNamespace
@@ -14,6 +16,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+import biqbin.logging as biqbin_logging
 from biqbin.argparsers import ArgParserBase, ArgParserBQP, ArgParserMaxCut, ArgParserQubo
 from biqbin.arguments import DeprecatedAlias
 from biqbin.biqbin_base import BQPSolver, MaxCutSolver, QUBOSolver
@@ -35,6 +38,7 @@ from biqbin.data_parsers import (
     QuboSolutionToJson,
     ToFile,
 )
+from biqbin.pipeline import PROBLEM_TYPES, Pipeline, parse_args, register_solver
 from biqbin.problem import ProblemBQP, ProblemMaxCut, ProblemQubo
 from biqbin.solution import SolutionBQP, SolutionMaxCut, SolutionQubo
 
@@ -655,3 +659,291 @@ def test_write_from_args_with_parsed_arguments(tmp_path):  # AC-2
     )
     MaxCutSolutionToJson.from_args(args, writer_solution()).write_from_args(args)
     assert json.loads(out.read_text())["maxcut"] == {"computed_val": 42}
+
+
+# ============================================================ group 2: biqbin.pipeline
+
+SCRIPTS = {"maxcut": "biqbin_maxcut.py", "qubo": "biqbin_qubo.py", "bqp": "biqbin_bqp.py"}
+REFERENCE_PARSERS = {"maxcut": ArgParserMaxCut, "qubo": ArgParserQubo, "bqp": ArgParserBQP}
+
+
+def pipeline_parse(problem, argv, **kwargs):
+    """Call parse_args the way the problem's script will call it."""
+    return parse_args(argv, prog=SCRIPTS[problem], problem=problem, **kwargs)
+
+
+@pytest.fixture
+def restore_biqbin_logger():
+    """Undo the configure_logging call that both parsers make."""
+    logger = biqbin_logging.logger
+    handlers = logger.handlers[:]
+    owned = biqbin_logging._configured_handlers[:]
+    level, propagate = logger.level, logger.propagate
+    yield
+    for handler in logger.handlers[:]:
+        if handler not in handlers:
+            logger.removeHandler(handler)
+            handler.close()
+    logger.handlers[:] = handlers
+    biqbin_logging._configured_handlers[:] = owned
+    logger.setLevel(level)
+    logger.propagate = propagate
+
+
+@pytest.fixture
+def qubo_solvers(monkeypatch):
+    """A private copy of the qubo solver registry; the real one is back after the test."""
+    problem_type = PROBLEM_TYPES["qubo"]
+    copy = dataclasses.replace(problem_type, solvers=dict(problem_type.solvers))
+    monkeypatch.setitem(PROBLEM_TYPES, "qubo", copy)
+    return copy.solvers
+
+
+# ------------------------------------------------------------- AC-P1: parity with argparsers
+
+SHORT_FLAGS = ["-s", "s.json", "-c", "-p", "p", "-w", "-O", "-o", "out", "-t", "1:30", "-v"]
+PARITY_ROWS = [
+    (problem, argv)
+    for problem in SCRIPTS
+    for argv in ([], SHORT_FLAGS, ["--log-dir"], ["--log-dir", "d"], ["-vv"])
+] + [
+    ("maxcut", ["--format", "MM"]),
+    ("qubo", ["--format", "MM"]),
+    ("bqp", ["--format", "DENSE"]),
+    ("qubo", ["--format=qplib"]),
+    ("bqp", ["-j"]),
+    ("bqp", ["-j", "--format", "bqp"]),
+]
+
+
+@pytest.mark.parametrize(("problem", "argv"), PARITY_ROWS)
+def test_parse_args_matches_reference_parser(restore_biqbin_logger, problem, argv):  # AC-P1
+    argv = ["x.json", *argv]
+    old, _ = recorded_warnings(lambda: REFERENCE_PARSERS[problem]().parse_args(argv))
+    (pipeline, args), _ = recorded_warnings(lambda: pipeline_parse(problem, argv))
+    for dest, value in vars(old).items():
+        if dest == "collect_heur_data":
+            continue
+        if dest == "format":
+            assert PROBLEM_TYPES[problem].readers[args.format] is value
+        else:
+            assert getattr(args, dest) == value, dest
+    assert pipeline.reader is old.format
+
+
+# ------------------------------------------ AC-P2: abbreviations and short-flag clusters
+
+
+def test_format_abbreviation_selects_reader(restore_biqbin_logger):  # AC-P2
+    pipeline, args = pipeline_parse("qubo", ["x.json", "--form", "qplib"])
+    assert pipeline.reader is QuboFromQPLIB
+    assert args.format == "qplib"
+
+
+@pytest.mark.parametrize("cluster", ["-jc", "-cj"])
+def test_bqp_json_flag_in_short_cluster(restore_biqbin_logger, cluster):  # AC-P2
+    (pipeline, args), messages = recorded_warnings(
+        lambda: pipeline_parse("bqp", ["x.json", cluster])
+    )
+    assert pipeline.reader is BQPFromJson
+    assert args.collect_root_data is True
+    assert args.format == "json"
+    assert messages == ["[DEPRECATED] `-j`, `--json` is deprecated, please use --format json"]
+
+
+@pytest.mark.parametrize("problem", list(SCRIPTS))
+def test_collect_heur_data_warns_once(restore_biqbin_logger, problem):  # AC-P2
+    _, messages = recorded_warnings(
+        lambda: pipeline_parse(problem, ["x.json", "--collect-heur-data"])
+    )
+    assert [m for m in messages if "[DEPRECATED]" in m] == [
+        "[DEPRECATED] `--collect-heur-data` is deprecated, use `--collect-root-data` instead"
+    ]
+
+
+# --------------------------------------------------------- AC-P3: unknown reader name
+
+
+def test_unknown_format_is_an_argparse_error(capsys):  # AC-P3
+    with pytest.raises(SystemExit) as exit_info:
+        pipeline_parse("maxcut", ["x.json", "--format", "qplib"])
+    assert exit_info.value.code == 2
+    err = capsys.readouterr().err
+    assert "argument --format: invalid format: qplib, choose from ('json', 'mm', 'ew')" in err
+    assert "mpirun [-n N] python3 biqbin_maxcut.py" in err
+
+
+# ------------------------------------------------------ AC-P4: register_solver family rule
+
+
+class OtherQuboSolver(QUBOSolver):
+    pass
+
+
+class OtherBQPSolver(BQPSolver):
+    pass
+
+
+class QuboSolverWithMaxCutSolution(QUBOSolver):
+    solution_class = SolutionMaxCut
+
+
+@pytest.mark.parametrize(
+    ("problem", "name", "solver", "message"),
+    [
+        ("tsp", "mine", QUBOSolver, "'tsp'"),
+        ("qubo", "default", OtherQuboSolver, "already bound"),
+        ("qubo", "mine", OtherBQPSolver, "QUBOSolver"),
+        ("qubo", "mine", QuboSolverWithMaxCutSolution, "SolutionQubo"),
+    ],
+    ids=["unknown-problem", "name-taken", "wrong-family", "wrong-solution-class"],
+)
+def test_register_solver_rejects(qubo_solvers, problem, name, solver, message):  # AC-P4
+    with pytest.raises(ValueError, match=message):
+        register_solver(problem, name, solver)
+    assert qubo_solvers == {"default": QUBOSolver}
+
+
+def test_register_solver_same_class_twice(qubo_solvers):  # AC-P4
+    register_solver("qubo", "other", OtherQuboSolver)
+    register_solver("qubo", "other", OtherQuboSolver)
+    assert qubo_solvers == {"default": QUBOSolver, "other": OtherQuboSolver}
+
+
+# --------------------------------------------------------- AC-P5: missing base option
+
+
+class NoSuperSolver(QUBOSolver):
+    @classmethod
+    def register_arguments(cls, parser):
+        parser.add_argument("--extra")
+
+
+def test_solver_without_super_options_is_an_argparse_error(qubo_solvers, capsys):  # AC-P5
+    qubo_solvers["no-super"] = NoSuperSolver
+    with pytest.raises(SystemExit) as exit_info:
+        pipeline_parse("qubo", ["x.json"], solver="no-super")
+    assert exit_info.value.code == 2
+    assert (
+        "component NoSuperSolver did not register 'params'; call super().register_arguments(parser)"
+        in capsys.readouterr().err
+    )
+
+
+# ------------------------------------------------------ AC-P6: no side effects while parsing
+
+
+def test_parse_args_makes_no_mpi_call_and_no_file(
+    monkeypatch, tmp_path, restore_biqbin_logger
+):  # AC-P6
+    def no_mpi():
+        raise AssertionError("parse_args must not call MPI")
+
+    for target in ("biqbin.pipeline.init", "biqbin.pipeline.get_rank"):
+        monkeypatch.setattr(target, no_mpi)
+    monkeypatch.setattr("biqbin.biqbin_base.get_rank", no_mpi)
+    monkeypatch.chdir(tmp_path)
+    root = logging.getLogger()
+    root_state = (root.handlers[:], root.level)
+
+    pipeline_parse("qubo", ["x.json", "-vv", "--log-dir"])
+
+    logger = logging.getLogger("biqbin")
+    assert logger.level == logging.DEBUG
+    assert not any(isinstance(h, logging.FileHandler) for h in logger.handlers)
+    assert (root.handlers, root.level) == root_state
+    assert not (tmp_path / "x.logs").exists()
+
+
+# ------------------------------------------------------- AC-P7: run order and rank split
+
+RUN_ORDER = [
+    "init",
+    "rank logging",
+    "reader",
+    "problem",
+    "solver",
+    "solve",
+    "solution",
+    "print",
+    "writer",
+    "write",
+]
+
+
+def recording_pipeline(calls, result):
+    """A Pipeline of fake components that append their stage to ``calls``."""
+
+    class Problem:
+        @classmethod
+        def from_args(cls, args, reader):
+            calls.append("problem")
+            return cls()
+
+    class Reader:
+        problem_class = Problem
+
+        @classmethod
+        def from_args(cls, args):
+            calls.append("reader")
+            return cls()
+
+    class Solution:
+        @classmethod
+        def from_args(cls, args, result, problem):
+            calls.append("solution")
+            return cls()
+
+        def print_computed_solution(self, verbose):
+            calls.append("print")
+
+    class Solver:
+        solution_class = Solution
+
+        @classmethod
+        def from_args(cls, args, problem):
+            calls.append("solver")
+            return cls()
+
+        def solve(self):
+            calls.append("solve")
+            return result
+
+    class Writer:
+        @classmethod
+        def from_args(cls, args, solution):
+            calls.append("writer")
+            return cls()
+
+        def write_from_args(self, args):
+            calls.append("write")
+
+    return Pipeline(PROBLEM_TYPES["qubo"], Reader, Solver, Writer)
+
+
+@pytest.fixture
+def run_calls(monkeypatch):
+    calls = []
+    monkeypatch.setattr("biqbin.pipeline.init", lambda: calls.append("init"))
+    monkeypatch.setattr(
+        "biqbin.pipeline.configure_rank_logging",
+        lambda directory, rank: calls.append("rank logging"),
+    )
+    return calls
+
+
+@pytest.mark.parametrize(
+    ("rank", "result", "expected"),
+    [(0, {"maxcut": {}}, RUN_ORDER), (1, None, RUN_ORDER[: RUN_ORDER.index("solve") + 1])],
+)
+def test_run_calls_stages_in_order(monkeypatch, run_calls, rank, result, expected):  # AC-P7
+    monkeypatch.setattr("biqbin.pipeline.get_rank", lambda: rank)
+    args = Namespace(log_dir=None, verbose=0)
+    assert recording_pipeline(run_calls, result).run(args) == 0
+    assert run_calls == expected
+
+
+def test_run_without_result_on_rank0_raises(monkeypatch, run_calls):  # AC-P7
+    monkeypatch.setattr("biqbin.pipeline.get_rank", lambda: 0)
+    with pytest.raises(ValueError, match="not found"):
+        recording_pipeline(run_calls, None).run(Namespace(log_dir=None, verbose=0))

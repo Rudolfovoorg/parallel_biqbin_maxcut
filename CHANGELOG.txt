@@ -142,3 +142,8 @@
 - Added biqbin/arguments.py with parse_time_limit and DeprecatedAlias, and
   tests/test_pipeline.py covering the new hooks. tests/test_time_limit_parsing.py
   now tests parse_time_limit from biqbin.arguments.
+- Added biqbin/pipeline.py with ProblemType, PROBLEM_TYPES, register_solver,
+  Pipeline (with run), parse_args and main. They build the maxcut, qubo and bqp
+  CLIs from the components' register_arguments and from_args, with the same
+  options as biqbin/argparsers.py, and run the stages in order. Nothing uses
+  them yet: the CLI scripts are unchanged, so there is no user-visible change.

@@ -17,7 +17,13 @@ import numpy as np
 import pytest
 
 import biqbin.logging as biqbin_logging
-from biqbin.argparsers import ArgParserBase, ArgParserBQP, ArgParserMaxCut, ArgParserQubo
+from biqbin.argparsers import (
+    ArgParserBase,
+    ArgParserBQP,
+    ArgParserDWaveHeuristic,
+    ArgParserMaxCut,
+    ArgParserQubo,
+)
 from biqbin.arguments import DeprecatedAlias
 from biqbin.biqbin_base import BQPSolver, MaxCutSolver, QUBOSolver
 from biqbin.data_parsers import (
@@ -947,3 +953,77 @@ def test_run_without_result_on_rank0_raises(monkeypatch, run_calls):  # AC-P7
     monkeypatch.setattr("biqbin.pipeline.get_rank", lambda: 0)
     with pytest.raises(ValueError, match="not found"):
         recording_pipeline(run_calls, None).run(Namespace(log_dir=None, verbose=0))
+
+
+# ============================================================ group 3: scripts on the pipeline
+
+DEBUG_WARNING = "[DEPRECATED] `-d/--debug` is deprecated, use `-vv` instead"
+INFO_WARNING = "[DEPRECATED] `-i/--info` is deprecated, use `-v` instead"
+
+
+@pytest.fixture
+def dwave_solver(qubo_solvers):
+    """Register the heuristic script's solver the way its main block does."""
+    pytest.importorskip("dwave.samplers")
+    from biqbin_heuristic import QuboDwaveSampler
+
+    register_solver("qubo", "dwave-sa", QuboDwaveSampler)
+
+
+def heuristic_parse(argv, **kwargs):
+    return parse_args(argv, prog="biqbin_heuristic.py", problem="qubo", solver="dwave-sa", **kwargs)
+
+
+# ------------------------------------------ AC-S1: heuristic parity and deprecated verbosity
+
+
+@pytest.mark.parametrize(
+    ("flags", "deprecations"),
+    [
+        ([], []),
+        (["-d"], [DEBUG_WARNING]),
+        (["-i", "-v"], [INFO_WARNING]),
+        (["-vv", "-i"], [INFO_WARNING]),
+        (["-d", "-i"], [DEBUG_WARNING, INFO_WARNING]),
+    ],
+)
+def test_heuristic_matches_reference_parser(
+    restore_biqbin_logger, dwave_solver, flags, deprecations
+):  # AC-S1
+    argv = ["x.json", *flags]
+    old, _ = recorded_warnings(lambda: ArgParserDWaveHeuristic().parse_args(argv))
+    (_, args), messages = recorded_warnings(lambda: heuristic_parse(argv))
+    for dest, value in vars(old).items():
+        if dest in ("collect_heur_data", "debug", "info"):
+            continue
+        if dest == "format":
+            assert PROBLEM_TYPES["qubo"].readers[args.format] is value
+        else:
+            assert getattr(args, dest) == value, dest
+    assert sorted(messages) == deprecations
+
+
+# ----------------------------------------------------------------- AC-S2: heuristic help
+
+
+def test_heuristic_help(dwave_solver, capsys):  # AC-S2
+    description = "Biqbin QUBO solver with DWave heuristic"
+    with pytest.raises(SystemExit) as exit_info:
+        heuristic_parse(["-h"], description=description)
+    assert exit_info.value.code == 0
+    out = capsys.readouterr().out
+    assert "mpirun [-n N] python3 biqbin_heuristic.py" in out
+    assert description in out
+    assert "solver (QuboDwaveSampler)" in out
+    assert "--debug" not in out
+    assert "--info" not in out
+
+
+# ------------------------------------------------ AC-S3: a short cluster that ends in h
+
+
+def test_help_in_short_cluster(capsys):  # AC-S3
+    with pytest.raises(SystemExit) as exit_info:
+        pipeline_parse("maxcut", ["x.json", "-vh"])
+    assert exit_info.value.code == 0
+    assert "mpirun [-n N] python3 biqbin_maxcut.py" in capsys.readouterr().out

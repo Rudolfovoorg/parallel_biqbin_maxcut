@@ -331,6 +331,8 @@ def parse_args(
     # Phase 1 has the options of phase 2, so abbreviations, short-flag clusters and value
     # errors parse the same. Deprecated options warn in phase 2 only.
     selector = ArgumentParser(prog=prog, usage=usage, add_help=False)
+    # Never read: phase 2 prints the help. It lets a cluster such as -vh parse here.
+    selector.add_argument("-h", "--help", action="store_true", help=SUPPRESS)
     _add_pipeline_options(selector, problem_type)
     default_reader = problem_type.readers[problem_type.default_reader]
     for component in _components(default_reader, solver_cls, writer_cls):
@@ -377,6 +379,7 @@ def parse_args(
 
     if args.log_dir == "":
         args.log_dir = Path(args.problem_instance).stem + ".logs"
+    args.verbose = max(args.verbose, getattr(args, "verbose_floor", 0))
     configure_logging(
         logging.DEBUG
         if args.verbose > 1

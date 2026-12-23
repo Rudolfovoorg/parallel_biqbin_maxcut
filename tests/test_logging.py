@@ -16,7 +16,7 @@ import pytest
 
 import biqbin
 import biqbin.biqbin_base as base
-from biqbin.argparsers import ArgParserMaxCut
+from biqbin import pipeline
 
 log_module = importlib.import_module("biqbin.logging")
 
@@ -78,13 +78,12 @@ def test_reconfiguration_preserves_external_handlers(tmp_path, capsys):
 
 
 def test_cli_verbosity_resets_and_filters(capsys):
-    parser = ArgParserMaxCut()
     for flags, expected in [
         (["-vv"], logging.DEBUG),
         (["-v"], logging.INFO),
         ([], logging.WARNING),
     ]:
-        parser.parse_args(["example.json", *flags])
+        pipeline.parse_args(["example.json", *flags], prog="biqbin_maxcut.py", problem="maxcut")
         assert biqbin.logger.level == expected
     biqbin.logger.debug("hidden")
     biqbin.logger.warning("visible")
@@ -140,7 +139,9 @@ def test_heuristic_logging_does_not_run_extra_computation(monkeypatch, level):
     ],
 )
 def test_cli_log_directory(flags, expected):
-    args = ArgParserMaxCut().parse_args(["inputs/example.json", *flags])
+    args = pipeline.parse_args(
+        ["inputs/example.json", *flags], prog="biqbin_maxcut.py", problem="maxcut"
+    )[1]
     assert args.log_dir == expected
     assert not any(isinstance(h, logging.FileHandler) for h in biqbin.logger.handlers)
 

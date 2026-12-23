@@ -1,12 +1,15 @@
-import json
+"""Command-line entry point for QUBO problems with a D-Wave simulated annealing heuristic."""
+
+from argparse import SUPPRESS, ArgumentParser, Namespace
+from typing import Self
 
 import numpy as np
 from dwave.samplers import SimulatedAnnealingSampler
 from numpy import typing as npt
 
-from biqbin import QuboSolutionToJson, QUBOSolver, get_rank, init
-from biqbin.argparsers import ArgParserDWaveHeuristic
-from biqbin.logging import configure_rank_logging
+from biqbin import ProblemQubo, QUBOSolver
+from biqbin.arguments import DeprecatedVerbosity
+from biqbin.pipeline import main, register_solver
 
 
 class QuboDwaveSampler(QUBOSolver):
@@ -32,6 +35,49 @@ class QuboDwaveSampler(QUBOSolver):
         self.sampler = sampler
         self.sampler_kwargs = sampler_kwargs
 
+    @classmethod
+    def register_arguments(cls, parser: ArgumentParser) -> None:
+        """Add the solver options and the hidden, deprecated ``-d`` and ``-i`` flags.
+
+        Args:
+            parser: Parser or argument group to add the options to.
+        """
+        super().register_arguments(parser)
+        parser.add_argument(
+            "-d",
+            "--debug",
+            action=DeprecatedVerbosity,
+            dest="verbose_floor",
+            const=2,
+            replacement="-vv",
+            help=SUPPRESS,
+        )
+        parser.add_argument(
+            "-i",
+            "--info",
+            action=DeprecatedVerbosity,
+            dest="verbose_floor",
+            const=1,
+            replacement="-v",
+            help=SUPPRESS,
+        )
+
+    @classmethod
+    def from_args(cls, args: Namespace, problem: ProblemQubo, **kwargs) -> Self:
+        """Build the solver with a simulated annealing sampler that takes 10 reads per call.
+
+        Args:
+            args: Parsed command-line arguments.
+            problem: Problem to solve.
+            **kwargs: Extra keyword arguments forwarded to the constructor.
+
+        Returns:
+            The solver instance.
+        """
+        return super().from_args(
+            args, problem, sampler=SimulatedAnnealingSampler(), num_reads=10, **kwargs
+        )
+
     def heuristic(self, L: np.ndarray, **kwargs) -> npt.ArrayLike:
         """Heuristc with D-Waves simulated annealing sampler
 
@@ -51,43 +97,12 @@ class QuboDwaveSampler(QUBOSolver):
 
 
 if __name__ == "__main__":
-    parser = ArgParserDWaveHeuristic()
-    args = parser.parse_args()
-
-    init()  # initialize MPI
-    configure_rank_logging(args.log_dir, get_rank())
-    reader = args.format(args.problem_instance, optimize_input=args.optimize)
-    problem = reader.read()
-    if get_rank() == 0 and args.solution:
-        with open(args.solution, "r") as f:
-            initial_solution = np.array(json.load(f)["initial_estimate"])
-    else:
-        initial_solution = None
-
-    solver = QuboDwaveSampler(
-        problem=problem,
-        params=args.params,
-        time_limit=args.time,
-        initial_estimate=initial_solution,
-        collect_heuristic_root_data=args.collect_root_data,
-        collect_sdp_bound_root_data=args.collect_root_data,
-        sampler=SimulatedAnnealingSampler(),
-        num_reads=10,
+    register_solver("qubo", "dwave-sa", QuboDwaveSampler)
+    raise SystemExit(
+        main(
+            prog="biqbin_heuristic.py",
+            problem="qubo",
+            solver="dwave-sa",
+            description="Biqbin QUBO solver with DWave heuristic",
+        )
     )
-
-    solution = solver.compute()
-    rank = get_rank()
-
-    if rank == 0:
-        # Master rank prints the results
-        if solution is None:
-            raise ValueError(f"Solution to problem {problem} not found!")
-
-        solution.print_computed_solution(args.verbose)
-        solution_writer = QuboSolutionToJson(solution)
-        if isinstance(args.output, str):
-            output_path = args.output
-        else:
-            output_path = args.problem_instance + ".output"
-
-        solution_writer.write(output_path, overwrite=args.overwrite, with_maxcut_solution=True)

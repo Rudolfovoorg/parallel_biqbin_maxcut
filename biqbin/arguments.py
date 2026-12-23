@@ -89,3 +89,48 @@ class DeprecatedAlias(argparse.Action):
             UserWarning,
         )
         setattr(namespace, self.dest, self.const)
+
+
+class DeprecatedVerbosity(argparse.Action):
+    """Argument action for a deprecated flag that sets a minimum verbosity.
+
+    The flag takes no value, warns with a ``UserWarning`` and raises ``dest`` to ``const``; a
+    higher value already stored there is kept. ``biqbin.pipeline.parse_args`` applies the
+    destination ``verbose_floor`` to ``-v``.
+
+    Example:
+        ``parser.add_argument("-i", "--info", action=DeprecatedVerbosity, dest="verbose_floor",
+        const=1, replacement="-v", help=argparse.SUPPRESS)``
+    """
+
+    def __init__(self, option_strings, dest, const=None, replacement="", help=None, **kwargs):
+        """Create the verbosity action with fixed ``nargs=0`` and ``default=SUPPRESS``.
+
+        Args:
+            option_strings: Option strings of the deprecated flag.
+            dest: Destination attribute of the minimum verbosity.
+            const: Minimum verbosity: 1 for INFO, 2 for DEBUG.
+            replacement: Option string to mention in the warning.
+            help: Help text (use ``argparse.SUPPRESS`` to hide the flag).
+            **kwargs: Ignored ``nargs`` and ``default``; both are fixed.
+        """
+        kwargs.pop("nargs", None)
+        kwargs.pop("default", None)
+        super().__init__(
+            option_strings,
+            dest,
+            nargs=0,
+            const=const,
+            default=argparse.SUPPRESS,
+            help=help,
+            **kwargs,
+        )
+        self.replacement = replacement
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        warnings.warn(
+            f"[DEPRECATED] `{'/'.join(self.option_strings)}` is deprecated, "
+            f"use `{self.replacement}` instead",
+            UserWarning,
+        )
+        setattr(namespace, self.dest, max(getattr(namespace, self.dest, 0), self.const))

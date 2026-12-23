@@ -109,8 +109,7 @@
   Zero or multiple linear blocks, inequalities, and quadratic constraints are rejected.
 - Moved BQP problem/solution classes into biqbin/problem.py and biqbin/solution.py,
   and BQPSolver into biqbin/biqbin_base.py. Use package imports such as
-  from biqbin import ProblemBQP, SolutionBQP, BQPSolver. The entry-point script
-  still imports BQPSolver, so from biqbin_bqp import BQPSolver remains available.
+  from biqbin import ProblemBQP, SolutionBQP, BQPSolver.
 - Fixed BQP argument forwarding, output overwrite handling, and callback ownership.
 - Improved BQPSolver defaults and version reporting.
 - Updated installation instructions, API documentation, and CI usage guidance.
@@ -147,3 +146,8 @@
   CLIs from the components' register_arguments and from_args, with the same
   options as biqbin/argparsers.py, and run the stages in order. Nothing uses
   them yet: the CLI scripts are unchanged, so there is no user-visible change.
+- The CLI scripts (biqbin_maxcut.py, biqbin_qubo.py, biqbin_bqp.py and
+  biqbin_heuristic.py) now run through biqbin.pipeline, and --help groups the
+  options by component.
+- -o "" now means the default output path in every script, and biqbin_bqp.py no
+  longer logs a separate "Initial solution:" line at INFO.

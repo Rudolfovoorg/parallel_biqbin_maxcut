@@ -117,3 +117,59 @@ def test_custom_components_through_general_command(tmp_path):  # AC-C1
         for data in (saved, expected)
     )
     assert calls == expected_calls
+
+
+def test_run_described_in_config_file(tmp_path):  # AC-F1
+    instance = "tests/custom_solvers_results/small_example_qubo.json"
+    output = tmp_path / "result.json"
+    output.write_text("sentinel")
+    config = tmp_path / "run.toml"
+    config.write_text(
+        f"""
+[pipeline]
+problem = "qubo"
+solver = "tests.biqbin_custom_solvers:TestTrackerSolver"
+[solver]
+test-case = 3
+[writer]
+output = "{output}"
+overwrite = true
+"""
+    )
+    env = os.environ.copy()
+    env.update(
+        OPENBLAS_NUM_THREADS="1",
+        OMP_NUM_THREADS="1",
+        GOTO_NUM_THREADS="1",
+        OMPI_ALLOW_RUN_AS_ROOT="1",
+        OMPI_ALLOW_RUN_AS_ROOT_CONFIRM="1",
+        OMPI_MCA_rmaps_base_oversubscribe="1",
+    )
+    command = [
+        "timeout",
+        "--kill-after=3s",
+        "25s",
+        shutil.which("mpiexec") or "mpiexec",
+        "-n",
+        "3",
+        sys.executable,
+        "-m",
+        "biqbin",
+        "--config",
+        str(config),
+        instance,
+    ]
+    result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=35)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+    assert [p.name for p in tmp_path.glob("*.json")] == ["result.json"]
+    saved = json.loads(output.read_text())
+    expected_path = instance.replace(".json", "_test_case_3.json-expected_output.json")
+    with open(expected_path) as f:
+        expected = json.load(f)
+    assert saved["qubo"]["computed_val"] == expected["qubo"]["computed_val"]
+    calls, expected_calls = (
+        data["meta_data"]["custom_solver_tests"]["root_heuristic_calls"]
+        for data in (saved, expected)
+    )
+    assert calls == expected_calls

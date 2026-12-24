@@ -1144,3 +1144,87 @@ def test_general_command_uses_default_reader_of_problem(restore_biqbin_logger): 
     pipeline, args = general_parse(["--problem", "bqp", "x.data"])
     assert pipeline.reader is BQPFromBQPFile
     assert args.format == "bqp"
+
+
+# ============================================================ group 6: config file
+
+RUN_CONFIG = """
+[pipeline]
+verbose = 1
+log-dir = true
+[problem]
+optimize = true
+[solver]
+time = 90
+[writer]
+output = "cfg.json"
+overwrite = true
+"""
+
+
+@pytest.mark.parametrize(
+    ("argv", "expected"),
+    [
+        (
+            [],
+            {
+                "verbose": 1,
+                "log_dir": "x.logs",
+                "optimize": True,
+                "time": 5400,
+                "output": "cfg.json",
+                "overwrite": True,
+                "params": "params",
+            },
+        ),
+        (
+            ["-v", "-t", "1:30", "-o", "cli.json", "--no-overwrite"],
+            {
+                "verbose": 2,
+                "optimize": True,
+                "time": 90,
+                "output": "cli.json",
+                "overwrite": False,
+            },
+        ),
+    ],
+    ids=["config", "command-line"],
+)
+def test_config_is_between_defaults_and_command_line(
+    restore_biqbin_logger, tmp_path, argv, expected
+):  # AC-F2
+    config = tmp_path / "run.toml"
+    config.write_text(RUN_CONFIG)
+    _, args = pipeline_parse("qubo", ["x.json", "--config", str(config), *argv])
+    assert {dest: getattr(args, dest) for dest in expected} == expected
+
+
+def test_selector_on_command_line_beats_config(restore_biqbin_logger, tmp_path):  # AC-F3
+    config = tmp_path / "run.toml"
+    config.write_text('[pipeline]\nformat = "qplib"\n')
+    pipeline, args = pipeline_parse("qubo", ["x.json", "--config", str(config), "--format", "mm"])
+    assert pipeline.reader is QuboFromMatrixMarket
+    assert args.format == "mm"
+
+
+@pytest.mark.parametrize(
+    ("content", "messages"),
+    [
+        ("[solvr]\ntime = 5", ["unknown table [solvr]"]),
+        ("[writer]\ntime = 5", ["key 'time' belongs in [solver], not [writer]"]),
+        ('[problem]\noptimize = "yes"', ["[problem] optimize must be true or false"]),
+        ('[solver]\ntime = "1:2:3:4"', ["[solver] time: Invalid time format: 1:2:3:4"]),
+        ('[pipeline]\nproblem = "bqp"', ["[pipeline] problem = 'bqp'", "'qubo'"]),
+    ],
+    ids=["unknown-table", "wrong-section", "not-a-boolean", "bad-value", "other-problem"],
+)
+def test_config_mistake_is_an_argparse_error(capsys, tmp_path, content, messages):  # AC-F4
+    config = tmp_path / "run.toml"
+    config.write_text(content)
+    with pytest.raises(SystemExit) as exit_info:
+        pipeline_parse("qubo", ["x.json", "--config", str(config)])
+    assert exit_info.value.code == 2
+    _, found, message = capsys.readouterr().err.partition(f"config file '{config}'")
+    assert found
+    for text in messages:
+        assert text in message

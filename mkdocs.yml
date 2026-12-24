@@ -12,6 +12,7 @@ nav:
       - Installation: INSTALLATION.md
       - HPC: HPC_EXAMPLE.md
       - Input formats: PROBLEM_INSTANCE_FORMATS.md
+      - Configuration file: CONFIGURATION.md
       - BQP input example: BQP_INPUT_EXAMPLE.md
       - Custom solvers: CUSTOM_SOLVER.md
       - SDP and heuristic callbacks: CUSTOM_SDP_HEURISTIC.md

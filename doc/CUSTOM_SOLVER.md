@@ -139,6 +139,8 @@ class RestartSolver(QUBOSolver):
 Write the short flags of your own options separately, for example `-c -x` and not `-cx`.
 Older Python 3.12 releases reject the cluster.
 
+Your own options also work in a [configuration file](CONFIGURATION.md#custom-components).
+
 ### What the command line expects
 
 - **Solver:** the command line calls `solve()`, not `compute()`, so an overridden `compute()`

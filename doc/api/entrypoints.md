@@ -61,6 +61,10 @@ Every program takes three options that select a component:
 Each value is a registered name or `module:Class`. See
 [running a custom component](../CUSTOM_SOLVER.md#running-a-custom-component-without-a-script).
 
+Every program also takes `--config FILE`, which reads option values from a TOML file. The command
+line wins over the file; `--no-optimize`, `--no-collect-root-data` and `--no-overwrite` turn off
+a flag that the file sets. See the [configuration file guide](../CONFIGURATION.md).
+
 Use `python biqbin_maxcut.py --help` (or the corresponding script) to inspect
 its arguments. For the general command, use `python -m biqbin --problem qubo --help`. See [input formats](../PROBLEM_INSTANCE_FORMATS.md), the
 [BQP guide](../BQP_INPUT_EXAMPLE.md), and the [heuristic guide](../HEURISTIC.md)

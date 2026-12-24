@@ -2,7 +2,8 @@
 
 The stages are reader (``--format``) -> problem -> solver (``--solver``) -> solution -> writer
 (``--writer``). Each component adds its own command-line options with ``register_arguments`` and
-is built from the parsed arguments with ``from_args``.
+is built from the parsed arguments with ``from_args``. ``--config`` names a TOML file with values
+for the same options.
 """
 
 import importlib
@@ -18,6 +19,7 @@ from pathlib import Path
 from biqbin import get_rank, init
 from biqbin.biqbin_base import BQPSolver, MaxCutSolver, QUBOSolver
 from biqbin.biqbin_module import abort_mpi
+from biqbin.config import TABLES, config_values, load_config
 from biqbin.data_parsers import (
     BQPFromBQPFile,
     BQPFromJson,
@@ -135,7 +137,7 @@ _FORMAT_HELP = {
 _SOLVER_FAMILIES = (QUBOSolver, BQPSolver, MaxCutSolver)
 _PROBLEM_FAMILIES = (ProblemQubo, ProblemBQP, ProblemMaxCut)
 
-_SECTIONS = ("reader", "problem", "solver", "solution", "writer")
+_SECTIONS = TABLES[1:]  # without "pipeline"
 
 _EPILOG = (
     "reader (--format) -> problem -> solver (--solver) -> solution -> writer (--writer)\n"
@@ -332,6 +334,9 @@ def _add_pipeline_options(parser, problem: str | None, *, general: bool) -> None
     parser.add_argument("--solver", help="solver: a registered name or module:Class")
     parser.add_argument("--writer", help="output writer: a registered name or module:Class")
     parser.add_argument(
+        "--config", metavar="FILE", help="TOML file with option values; the command line wins"
+    )
+    parser.add_argument(
         "-v",
         "--verbose",
         action="count",
@@ -347,6 +352,26 @@ def _add_pipeline_options(parser, problem: str | None, *, general: bool) -> None
     )
     if problem == "bqp" and not general:
         parser.add_argument("-j", "--json", action="store_true", help=SUPPRESS)
+
+
+def _add_no_options(parser: ArgumentParser, group) -> None:
+    """Add ``--no-<name>`` for each visible flag of an argument group of ``parser``."""
+    for action in tuple(group._group_actions):
+        name = next((s[2:] for s in action.option_strings if s.startswith("--")), None)
+        if (
+            name is not None
+            and action.nargs == 0
+            and action.const is True
+            and action.help != SUPPRESS
+            and f"--no-{name}" not in parser._option_string_actions
+        ):
+            group.add_argument(
+                f"--no-{name}",
+                action="store_false",
+                dest=action.dest,
+                default=SUPPRESS,
+                help=f"turn off --{name}",
+            )
 
 
 def _components(reader: type[FromFile], solver: type[MaxCutSolver], writer: type[ToFile]):
@@ -367,26 +392,31 @@ def parse_args(
 
     A first pass selects the components from ``--format``, ``--solver`` and ``--writer``; the
     second pass parses every option of the selected components. Then it configures the
-    ``biqbin`` logger from ``-v``. It makes no MPI call. It opens no file, but a
-    ``module:Class`` value imports that module.
+    ``biqbin`` logger from ``-v``. It makes no MPI call. It reads the file given to
+    ``--config`` and opens no other file, but a ``module:Class`` value imports that module.
+
+    A value on the command line wins over the config file, which wins over the option's
+    default. Every flag also gets a ``--no-<name>`` option that turns it off.
 
     Args:
         argv: Arguments to parse; ``None`` means ``sys.argv[1:]``.
         prog: Script name shown in the usage line and in error messages.
-        problem: Problem type name, a key of ``PROBLEM_TYPES``. ``None`` adds a required
-            ``--problem`` option that selects it.
-        solver: Name of the solver used when ``--solver`` is not given. It must be registered
-            for the problem type; keep the default when ``problem`` is ``None``.
+        problem: Problem type name, a key of ``PROBLEM_TYPES``. ``None`` adds a
+            ``--problem`` option that selects it; it is required unless the config file has
+            ``problem``.
+        solver: Name of the solver used when neither the command line nor the config file
+            selects one. It must be registered for the problem type; keep the default when
+            ``problem`` is ``None``.
         description: Help description; defaults to the problem type's description.
         command: Replaces ``prog`` in the usage line only, for example ``"-m biqbin"``.
 
     Returns:
         The selected pipeline and the parsed arguments. ``args.format`` is the reader name, or
-        the ``module:Class`` text given to ``--format``.
+        the ``module:Class`` text of the selected reader.
 
     Raises:
         ValueError: If ``problem`` or ``solver`` is not registered.
-        SystemExit: On an invalid command line (exit code 2), or after ``-h``.
+        SystemExit: On an invalid command line or config file (exit code 2), or after ``-h``.
     """
     general = problem is None
     # Every type registers the same base options, so maxcut stands in for an unknown type.
@@ -416,7 +446,28 @@ def parse_args(
         warnings.simplefilter("ignore")
         selected, _ = selector.parse_known_args(argv)
 
+    def config_error(message):
+        selector.error(f"config file '{selected.config}': {message}")
+
+    config = {}
+    if selected.config is not None:
+        try:
+            config = load_config(selected.config)
+        except ValueError as error:
+            config_error(error)
+    pipeline_table = config.get("pipeline", {})
+    config_selectors = {}
+    for key in ("problem", "format", "solver", "writer"):
+        if key in pipeline_table:
+            value = pipeline_table.pop(key)
+            if not isinstance(value, str):
+                config_error(f"[pipeline] {key} must be a string, got {value!r}")
+            config_selectors[key] = value
+
+    config_problem = config_selectors.pop("problem", None)
     if general:
+        if selected.problem is None:
+            selected.problem = config_problem
         if selected.problem is None:
             if not selected.help:
                 selector.error("the following arguments are required: --problem")
@@ -426,20 +477,29 @@ def parse_args(
             _add_pipeline_options(help_parser, None, general=True)
             help_parser.print_help()
             help_parser.exit()
-        problem_type = PROBLEM_TYPES[selected.problem]
+        try:
+            problem_type = _problem_type(selected.problem)
+        except ValueError as error:  # argparse has already checked a --problem value
+            config_error(f"[pipeline] problem: {error}")
+    elif config_problem not in (None, problem):
+        config_error(f"[pipeline] problem = {config_problem!r}, but {prog} solves {problem!r}")
 
     defaults = {
         "format": problem_type.default_reader,
         "solver": solver,
         "writer": problem_type.default_writer,
+        **config_selectors,
     }
     classes = {}
     for option, default in defaults.items():
+        from_config = getattr(selected, option) is None and option in config_selectors
         if getattr(selected, option) is None:
             setattr(selected, option, default)
         try:
             classes[option] = _resolve(problem_type, option, getattr(selected, option))
         except ValueError as error:
+            if from_config:
+                config_error(f"[pipeline] {option}: {error}")
             selector.error(f"argument --{option}: {error}")
     reader_cls, solver_cls, writer_cls = classes.values()
     # Only the bqp script has -j; elsewhere "json" may be a component's own option.
@@ -454,13 +514,27 @@ def parse_args(
         epilog=_EPILOG,
         formatter_class=RawDescriptionHelpFormatter,
     )
-    _add_pipeline_options(parser.add_argument_group("pipeline"), problem_type.name, general=general)
+    groups = {"pipeline": parser.add_argument_group("pipeline")}
+    _add_pipeline_options(groups["pipeline"], problem_type.name, general=general)
     parser.set_defaults(**defaults)
+    if general:
+        parser.set_defaults(problem=config_problem)
     for section, component in zip(_SECTIONS, _components(reader_cls, solver_cls, writer_cls)):
-        component.register_arguments(parser.add_argument_group(f"{section} ({component.__name__})"))
-    args = parser.parse_args(argv)
-    # A selected component's own option can take a value that phase 1 gave to a selector.
-    for dest in ("problem", "format", "json", "solver", "writer"):
+        groups[section] = parser.add_argument_group(f"{section} ({component.__name__})")
+        component.register_arguments(groups[section])
+    try:
+        values = config_values(
+            config, {section: group._group_actions for section, group in groups.items()}
+        )
+    except ValueError as error:
+        config_error(error)
+    # Added after the config is read, so that no-<name> is not a config key.
+    for group in groups.values():
+        _add_no_options(parser, group)
+    # argparse keeps a value that is already in the namespace instead of the option's default.
+    args = parser.parse_args(argv, namespace=Namespace(**values))
+    # A selected component's own option can take a value that phase 1 gave to one of these.
+    for dest in ("problem", "format", "json", "solver", "writer", "config"):
         if (
             hasattr(selected, dest)
             and hasattr(args, dest)
@@ -522,10 +596,12 @@ def main(
     Args:
         argv: Arguments to parse; ``None`` means ``sys.argv[1:]``.
         prog: Script name shown in the usage line and in error messages.
-        problem: Problem type name, a key of ``PROBLEM_TYPES``. ``None`` adds a required
-            ``--problem`` option that selects it.
-        solver: Name of the solver used when ``--solver`` is not given. It must be registered
-            for the problem type; keep the default when ``problem`` is ``None``.
+        problem: Problem type name, a key of ``PROBLEM_TYPES``. ``None`` adds a
+            ``--problem`` option that selects it; it is required unless the config file has
+            ``problem``.
+        solver: Name of the solver used when neither the command line nor the config file
+            selects one. It must be registered for the problem type; keep the default when
+            ``problem`` is ``None``.
         description: Help description; defaults to the problem type's description.
         command: Replaces ``prog`` in the usage line only, for example ``"-m biqbin"``.
 

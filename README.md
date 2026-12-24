@@ -659,9 +659,12 @@ To run your own solver, reader or writer class without a script, see [Custom sol
 | `--format FORMAT` | Select an input format by name, or a reader class as `module:Class` |
 | `--solver SOLVER` | Select a solver by name or as `module:Class` |
 | `--writer WRITER` | Select an output writer by name or as `module:Class` |
+| `--config FILE` | Read option values from a TOML file; the command line wins |
+| `--no-overwrite`, `--no-collect-root-data`, `--no-optimize` | Turn off a flag that the config file sets |
 | `-h`, `--help` | Display CLI help |
 
 Run the relevant Python entry point with `--help` for its exact supported options.
+To describe a run in a TOML file, see [Configuration file](doc/CONFIGURATION.md).
 
 Time limits follow Slurm-style syntax: `MM`, `MM:SS`, `HH:MM:SS`,
 `D-HH`, `D-HH:MM` or `D-HH:MM:SS`. For example, `-t 01:30` means
@@ -751,6 +754,7 @@ Documentation:
 - [Installation](doc/INSTALLATION.md)
 - [HPC execution](doc/HPC_EXAMPLE.md)
 - [Problem formats](doc/PROBLEM_INSTANCE_FORMATS.md)
+- [Configuration file](doc/CONFIGURATION.md)
 - [Custom solvers](doc/CUSTOM_SOLVER.md)
 - [Custom SDP bounds and heuristics](doc/CUSTOM_SDP_HEURISTIC.md)
 - [Python API](doc/api/index.md)

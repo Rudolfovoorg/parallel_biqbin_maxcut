@@ -161,3 +161,7 @@
   --writer also take module:Class, so a custom reader, solver or writer runs
   without its own script. The abbreviations --s, --so and --sol are now ambiguous
   between --solution and --solver and are rejected.
+- Added --config FILE to every CLI. It reads option values from a TOML file with
+  one table per component; see doc/CONFIGURATION.md. The command line wins over
+  the file, and the file wins over the defaults. Added --no-optimize,
+  --no-overwrite and --no-collect-root-data to turn off a flag that the file sets.

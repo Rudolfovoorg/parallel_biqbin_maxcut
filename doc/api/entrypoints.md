@@ -68,8 +68,7 @@ a flag that the file sets. See the [configuration file guide](../CONFIGURATION.m
 Use `python biqbin_maxcut.py --help` (or the corresponding script) to inspect
 its arguments. For the general command, use `python -m biqbin --problem qubo --help`. See [input formats](../PROBLEM_INSTANCE_FORMATS.md), the
 [BQP guide](../BQP_INPUT_EXAMPLE.md), and the [heuristic guide](../HEURISTIC.md)
-for usage details. Argument parser implementation classes are deliberately
-excluded from the generated API.
+for usage details.
 
 ::: biqbin.pipeline.main
 
@@ -78,5 +77,5 @@ excluded from the generated API.
 ## BQP imports
 
 Import BQP classes such as `ProblemBQP`, `SolutionBQP` and `BQPSolver`
-from `biqbin`. Import `ArgParserBQP` from `biqbin.argparsers` when needed.
+from `biqbin`.
 The `biqbin_bqp.py` module is a command-line entry point, not a library import path.

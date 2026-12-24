@@ -131,9 +131,7 @@
 - Added register_arguments and from_args classmethods to the reader (FromFile),
   problem (ProblemMaxCut), solver (MaxCutSolver), solution (SolutionMaxCut) and
   writer (ToFile, which also gained write_from_args). Each component now
-  declares and reads its own command-line arguments. Nothing calls them yet:
-  the CLI scripts and biqbin/argparsers.py are unchanged, so there is no
-  user-visible change.
+  declares and reads its own command-line arguments.
 - Added problem_class on the readers and solution_class on the solvers, and a
   new MaxCutSolver.solve() that returns the raw result dict. compute() in the
   MaxCut, QUBO and BQP solvers now builds its solution from solve() and returns
@@ -144,8 +142,7 @@
 - Added biqbin/pipeline.py with ProblemType, PROBLEM_TYPES, register_solver,
   Pipeline (with run), parse_args and main. They build the maxcut, qubo and bqp
   CLIs from the components' register_arguments and from_args, with the same
-  options as biqbin/argparsers.py, and run the stages in order. Nothing uses
-  them yet: the CLI scripts are unchanged, so there is no user-visible change.
+  options as before, and run the stages in order.
 - The CLI scripts (biqbin_maxcut.py, biqbin_qubo.py, biqbin_bqp.py and
   biqbin_heuristic.py) now run through biqbin.pipeline, and --help groups the
   options by component.
@@ -165,3 +162,8 @@
   one table per component; see doc/CONFIGURATION.md. The command line wins over
   the file, and the file wins over the defaults. Added --no-optimize,
   --no-overwrite and --no-collect-root-data to turn off a flag that the file sets.
+- Removed biqbin.argparsers. Use biqbin.pipeline.parse_args or main for a whole
+  CLI, register_arguments for the options of one component, and
+  biqbin.arguments.parse_time_limit for time limits. parse_args returns the
+  pipeline and the arguments; the reader class is now pipeline.reader, and
+  args.format is its name.

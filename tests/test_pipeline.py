@@ -1,7 +1,7 @@
 """Component-owned CLI arguments (no MPI): ``register_arguments`` and ``from_args``.
 
-PR 1 of the runtime pipeline. The untouched ``biqbin.argparsers`` is the reference for option
-strings, defaults, help texts and ``nargs``/``const``/``metavar``.
+The expected option strings, defaults and parsed values are literals, so a changed option fails
+a test.
 """
 
 import argparse
@@ -17,13 +17,6 @@ import numpy as np
 import pytest
 
 import biqbin.logging as biqbin_logging
-from biqbin.argparsers import (
-    ArgParserBase,
-    ArgParserBQP,
-    ArgParserDWaveHeuristic,
-    ArgParserMaxCut,
-    ArgParserQubo,
-)
 from biqbin.arguments import DeprecatedAlias
 from biqbin.biqbin_base import BQPSolver, MaxCutSolver, QUBOSolver
 from biqbin.data_parsers import (
@@ -61,21 +54,6 @@ def new_parser(*components):
 def actions_of(parser):
     """Registered actions keyed by dest, without ``-h``."""
     return {a.dest: a for a in parser._actions if not isinstance(a, argparse._HelpAction)}
-
-
-def reference_actions():
-    """Actions of the untouched argparsers.py, keyed by dest."""
-    return actions_of(ArgParserBase(prog="ref", description="ref"))
-
-
-def assert_same_action(ours, ref):
-    assert ours.option_strings == ref.option_strings
-    assert ours.default == ref.default
-    assert ours.nargs == ref.nargs
-    assert ours.const == ref.const
-    assert ours.metavar == ref.metavar
-    assert ours.help == ref.help
-    assert type(ours) is type(ref)
 
 
 def parse(argv, *components):
@@ -121,11 +99,8 @@ def test_reader_registers_positional_only():  # AC-2
     parser = new_parser(MaxCutFromJson)
     actions = actions_of(parser)
     assert set(actions) == {"problem_instance"}
-    ref = reference_actions()["problem_instance"]
     ours = actions["problem_instance"]
-    assert ours.option_strings == [] == ref.option_strings
-    assert ours.help == ref.help
-    assert ours.nargs == ref.nargs
+    assert ours.option_strings == []
     assert parse(["x.json"], MaxCutFromJson).problem_instance == "x.json"
     with pytest.raises(SystemExit):
         parse([], MaxCutFromJson)
@@ -134,7 +109,6 @@ def test_reader_registers_positional_only():  # AC-2
 def test_problem_registers_optimize():  # AC-2
     actions = actions_of(new_parser(ProblemMaxCut))
     assert set(actions) == {"optimize"}
-    assert_same_action(actions["optimize"], reference_actions()["optimize"])
     assert actions["optimize"].option_strings == ["-O", "--optimize"]
     assert parse([], ProblemMaxCut).optimize is False
     assert parse(["-O"], ProblemMaxCut).optimize is True
@@ -150,25 +124,16 @@ def test_solver_registers_its_options():  # AC-2
     actions = actions_of(parser)
     # The hidden alias writes into collect_root_data, so it is a second action with that dest.
     assert set(actions) == {"solution", "collect_root_data", "params", "time"}
-    ref = reference_actions()
-    for dest in ("solution", "params"):
-        assert_same_action(actions[dest], ref[dest])
     assert actions["solution"].option_strings == ["-s", "--solution"]
     assert actions["params"].option_strings == ["-p", "--params"]
     assert actions["time"].option_strings == ["-t", "--time"]
-    assert actions["time"].default == ref["time"].default == "0"
-    assert actions["time"].help == ref["time"].help
+    assert actions["time"].default == "0"
     visible = [a for a in parser._actions if a.dest == "collect_root_data" and a.help != SUPPRESS]
     assert len(visible) == 1
-    assert_same_action(visible[0], ref["collect_root_data"])
     assert visible[0].option_strings == ["-c", "--collect-root-data"]
 
 
-def test_solver_time_option_parses_like_reference():  # AC-2
-    ref_type = reference_actions()["time"].type
-    ours = actions_of(new_parser(MaxCutSolver))["time"].type
-    for value in ("0", "30", "01:30", "1-02:03:04"):
-        assert ours(value) == ref_type(value)
+def test_solver_time_option_parses():  # AC-2
     assert parse([], MaxCutSolver).time == 0
     assert parse(["-t", "1:30"], MaxCutSolver).time == 90
     assert parse(["--time", "0-02"], MaxCutSolver).time == 7200
@@ -195,9 +160,6 @@ def test_solution_registers_nothing():  # AC-2
 def test_writer_registers_its_options():  # AC-2
     actions = actions_of(new_parser(MaxCutSolutionToJson))
     assert set(actions) == {"overwrite", "output"}
-    ref = reference_actions()
-    assert_same_action(actions["overwrite"], ref["overwrite"])
-    assert_same_action(actions["output"], ref["output"])
     assert actions["overwrite"].option_strings == ["-w", "--overwrite"]
     assert actions["output"].option_strings == ["-o", "--output"]
 
@@ -205,33 +167,6 @@ def test_writer_registers_its_options():  # AC-2
 @pytest.mark.parametrize("writer", [MaxCutSolutionToJson, QuboSolutionToJson, BQPToJson])
 def test_every_writer_registers_the_same_options(writer):  # AC-2
     assert set(actions_of(new_parser(writer))) == {"overwrite", "output"}
-
-
-def test_option_strings_match_reference_for_all_components():  # AC-2
-    """Together the five components own exactly the options of the old base parser."""
-    parser = new_parser(
-        MaxCutFromJson, ProblemMaxCut, MaxCutSolver, SolutionMaxCut, MaxCutSolutionToJson
-    )
-    ours = {tuple(a.option_strings) for a in parser._actions if a.help != SUPPRESS}
-    ref = {tuple(a.option_strings) for a in ArgParserMaxCut()._actions if a.help != SUPPRESS}
-    # --log-dir, -v/--verbose and --format belong to the pipeline, not to a component.
-    pipeline_owned = {("--log-dir",), ("-v", "--verbose"), ("--format",)}
-    assert ours == ref - pipeline_owned
-
-
-@pytest.mark.parametrize("parser_class", [ArgParserMaxCut, ArgParserQubo, ArgParserBQP])
-def test_component_defaults_match_every_reference_parser(parser_class):  # AC-2
-    ref = parser_class().parse_args(["inst.json"])
-    ours = parse(
-        ["inst.json"],
-        MaxCutFromJson,
-        ProblemMaxCut,
-        MaxCutSolver,
-        SolutionMaxCut,
-        MaxCutSolutionToJson,
-    )
-    for dest, value in vars(ours).items():
-        assert getattr(ref, dest) == value, dest
 
 
 # ------------------------------------------------------- AC-4: --collect-heur-data alias
@@ -670,7 +605,6 @@ def test_write_from_args_with_parsed_arguments(tmp_path):  # AC-2
 # ============================================================ group 2: biqbin.pipeline
 
 SCRIPTS = {"maxcut": "biqbin_maxcut.py", "qubo": "biqbin_qubo.py", "bqp": "biqbin_bqp.py"}
-REFERENCE_PARSERS = {"maxcut": ArgParserMaxCut, "qubo": ArgParserQubo, "bqp": ArgParserBQP}
 
 
 def pipeline_parse(problem, argv, **kwargs):
@@ -680,7 +614,7 @@ def pipeline_parse(problem, argv, **kwargs):
 
 @pytest.fixture
 def restore_biqbin_logger():
-    """Undo the configure_logging call that both parsers make."""
+    """Undo the configure_logging call that parse_args makes."""
     logger = biqbin_logging.logger
     handlers = logger.handlers[:]
     owned = biqbin_logging._configured_handlers[:]
@@ -705,36 +639,75 @@ def qubo_solvers(monkeypatch):
     return copy.solvers
 
 
-# ------------------------------------------------------------- AC-P1: parity with argparsers
+# ------------------------------------------- AC-G1, AC-G2: defaults and parsed values
 
-SHORT_FLAGS = ["-s", "s.json", "-c", "-p", "p", "-w", "-O", "-o", "out", "-t", "1:30", "-v"]
-PARITY_ROWS = [
-    (problem, argv)
-    for problem in SCRIPTS
-    for argv in ([], SHORT_FLAGS, ["--log-dir"], ["--log-dir", "d"], ["-vv"])
-] + [
-    ("maxcut", ["--format", "MM"]),
-    ("qubo", ["--format", "MM"]),
-    ("bqp", ["--format", "DENSE"]),
-    ("qubo", ["--format=qplib"]),
-    ("bqp", ["-j"]),
-    ("bqp", ["-j", "--format", "bqp"]),
-]
+CLI_DEFAULTS = {
+    "problem_instance": "x.json",
+    "optimize": False,
+    "params": "params",
+    "time": 0,
+    "solution": None,
+    "collect_root_data": False,
+    "output": None,
+    "overwrite": False,
+    "verbose": 0,
+    "log_dir": None,
+    "config": None,
+    "writer": "json",
+}
 
 
-@pytest.mark.parametrize(("problem", "argv"), PARITY_ROWS)
-def test_parse_args_matches_reference_parser(restore_biqbin_logger, problem, argv):  # AC-P1
-    argv = ["x.json", *argv]
-    old, _ = recorded_warnings(lambda: REFERENCE_PARSERS[problem]().parse_args(argv))
-    (pipeline, args), _ = recorded_warnings(lambda: pipeline_parse(problem, argv))
-    for dest, value in vars(old).items():
-        if dest == "collect_heur_data":
-            continue
-        if dest == "format":
-            assert PROBLEM_TYPES[problem].readers[args.format] is value
-        else:
-            assert getattr(args, dest) == value, dest
-    assert pipeline.reader is old.format
+@pytest.mark.parametrize(
+    ("cli", "selected"),
+    [
+        ("maxcut", {"format": "json", "solver": "default"}),
+        ("bqp", {"format": "bqp", "solver": "default", "json": False}),
+        ("heuristic", {"format": "json", "solver": "dwave-sa"}),
+    ],
+)
+def test_cli_defaults(restore_biqbin_logger, dwave_solver, cli, selected):  # AC-G1
+    argv = ["x.json"]
+    _, args = heuristic_parse(argv) if cli == "heuristic" else pipeline_parse(cli, argv)
+    assert vars(args) == {**CLI_DEFAULTS, **selected}
+
+
+@pytest.mark.parametrize(
+    ("problem", "argv", "reader", "changed"),
+    [
+        (
+            "bqp",
+            ["-s", "s.json", "-c", "-p", "p", "-w", "-O", "-o", "out", "-t", "1:30", "-v"]
+            + ["--log-dir", "d", "-j", "--format", "bqp"],
+            BQPFromJson,
+            {
+                "solution": "s.json",
+                "collect_root_data": True,
+                "params": "p",
+                "overwrite": True,
+                "optimize": True,
+                "output": "out",
+                "time": 90,
+                "verbose": 1,
+                "log_dir": "d",
+                "json": True,
+                "format": "json",
+            },
+        ),
+        (
+            "maxcut",
+            ["--log-dir", "--format", "MM", "-vv"],
+            MaxCutFromMatrixMarket,
+            {"log_dir": "x.logs", "format": "mm", "verbose": 2},
+        ),
+    ],
+    ids=["bqp", "maxcut"],
+)
+def test_cli_options_reach_their_dest(
+    restore_biqbin_logger, problem, argv, reader, changed
+):  # AC-G2
+    (pipeline, args), _ = recorded_warnings(lambda: pipeline_parse(problem, ["x.json", *argv]))
+    assert vars(args) == {**CLI_DEFAULTS, "solver": "default", **changed}
+    assert pipeline.reader is reader
 
 
 # ------------------------------------------ AC-P2: abbreviations and short-flag clusters
@@ -974,33 +947,23 @@ def heuristic_parse(argv, **kwargs):
     return parse_args(argv, prog="biqbin_heuristic.py", problem="qubo", solver="dwave-sa", **kwargs)
 
 
-# ------------------------------------------ AC-S1: heuristic parity and deprecated verbosity
+# ----------------------------------------------- AC-G3: heuristic deprecated verbosity
 
 
 @pytest.mark.parametrize(
-    ("flags", "deprecations"),
+    ("flags", "verbose", "deprecations"),
     [
-        ([], []),
-        (["-d"], [DEBUG_WARNING]),
-        (["-i", "-v"], [INFO_WARNING]),
-        (["-vv", "-i"], [INFO_WARNING]),
-        (["-d", "-i"], [DEBUG_WARNING, INFO_WARNING]),
+        (["-i"], 1, [INFO_WARNING]),
+        (["-vv", "-i"], 2, [INFO_WARNING]),
+        (["-d", "-i"], 2, [DEBUG_WARNING, INFO_WARNING]),
     ],
 )
-def test_heuristic_matches_reference_parser(
-    restore_biqbin_logger, dwave_solver, flags, deprecations
-):  # AC-S1
-    argv = ["x.json", *flags]
-    old, _ = recorded_warnings(lambda: ArgParserDWaveHeuristic().parse_args(argv))
-    (_, args), messages = recorded_warnings(lambda: heuristic_parse(argv))
-    for dest, value in vars(old).items():
-        if dest in ("collect_heur_data", "debug", "info"):
-            continue
-        if dest == "format":
-            assert PROBLEM_TYPES["qubo"].readers[args.format] is value
-        else:
-            assert getattr(args, dest) == value, dest
-    assert sorted(messages) == deprecations
+def test_heuristic_deprecated_verbosity(
+    restore_biqbin_logger, dwave_solver, flags, verbose, deprecations
+):  # AC-G3
+    (_, args), messages = recorded_warnings(lambda: heuristic_parse(["x.json", *flags]))
+    assert args.verbose == verbose
+    assert messages == deprecations
 
 
 # ----------------------------------------------------------------- AC-S2: heuristic help
@@ -1116,6 +1079,28 @@ def test_plugin_option_that_changes_a_selector_is_an_error(qubo_solvers, capsys)
         pipeline_parse("qubo", ["x.json", "--solver", "forma", "--forma", "qplib"])
     assert exit_info.value.code == 2
     assert "option --format was parsed differently" in capsys.readouterr().err
+
+
+class ExclusiveOptionsSolver(QUBOSolver):
+    """Has two options that cannot be used together."""
+
+    @classmethod
+    def register_arguments(cls, parser):
+        super().register_arguments(parser)
+        group = parser.add_mutually_exclusive_group(required=True)
+        group.add_argument("--restarts", type=int)
+        group.add_argument("--budget", type=float)
+
+
+def test_script_solver_with_mutually_exclusive_options(restore_biqbin_logger, qubo_solvers, capsys):
+    register_solver("qubo", "exclusive", ExclusiveOptionsSolver)
+    _, args = pipeline_parse("qubo", ["x.json", "--restarts", "3"], solver="exclusive")
+    assert args.restarts == 3
+
+    with pytest.raises(SystemExit) as exit_info:
+        pipeline_parse("qubo", ["x.json", "--restarts", "3", "--budget", "1.5"], solver="exclusive")
+    assert exit_info.value.code == 2
+    assert "not allowed with argument" in capsys.readouterr().err
 
 
 def general_parse(argv):

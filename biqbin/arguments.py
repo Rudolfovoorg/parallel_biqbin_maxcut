@@ -51,36 +51,17 @@ def parse_time_limit(s: str) -> int:
 class DeprecatedAlias(argparse.Action):
     """Argument action for a deprecated flag that maps onto another option's destination.
 
-    The flag takes no value, warns with a ``UserWarning`` and stores ``const`` in ``dest``.
-    Its default is ``argparse.SUPPRESS`` so it never overwrites the replacement option's default.
+    The flag takes no value, warns with a ``UserWarning`` that names ``replacement`` and stores
+    ``const`` in ``dest``. It has no default, so it never overwrites the one of the other option.
 
     Example:
         ``parser.add_argument("--old", action=DeprecatedAlias, dest="new", const=True,
         replacement="--new", help=argparse.SUPPRESS)``
     """
 
-    def __init__(self, option_strings, dest, const=None, replacement="", help=None, **kwargs):
-        """Create the alias action with fixed ``nargs=0`` and ``default=SUPPRESS``.
-
-        Args:
-            option_strings: Option strings of the deprecated flag.
-            dest: Destination attribute of the replacement option.
-            const: Value stored in ``dest`` when the flag is given.
-            replacement: Option string to mention in the warning.
-            help: Help text (use ``argparse.SUPPRESS`` to hide the flag).
-            **kwargs: Ignored ``nargs`` and ``default``; both are fixed.
-        """
-        kwargs.pop("nargs", None)
-        kwargs.pop("default", None)
-        super().__init__(
-            option_strings,
-            dest,
-            nargs=0,
-            const=const,
-            default=argparse.SUPPRESS,
-            help=help,
-            **kwargs,
-        )
+    def __init__(self, option_strings, dest, replacement="", **kwargs):
+        kwargs.update(nargs=0, default=argparse.SUPPRESS)
+        super().__init__(option_strings, dest, **kwargs)
         self.replacement = replacement
 
     def __call__(self, parser, namespace, values, option_string=None):
@@ -91,11 +72,10 @@ class DeprecatedAlias(argparse.Action):
         setattr(namespace, self.dest, self.const)
 
 
-class DeprecatedVerbosity(argparse.Action):
-    """Argument action for a deprecated flag that sets a minimum verbosity.
+class DeprecatedVerbosity(DeprecatedAlias):
+    """A ``DeprecatedAlias`` that sets a minimum verbosity: 1 for INFO, 2 for DEBUG.
 
-    The flag takes no value, warns with a ``UserWarning`` and raises ``dest`` to ``const``; a
-    higher value already stored there is kept. ``biqbin.pipeline.parse_args`` applies the
+    A higher value already stored in ``dest`` is kept. ``biqbin.pipeline.parse_args`` applies the
     destination ``verbose_floor`` to ``-v``.
 
     Example:
@@ -103,34 +83,7 @@ class DeprecatedVerbosity(argparse.Action):
         const=1, replacement="-v", help=argparse.SUPPRESS)``
     """
 
-    def __init__(self, option_strings, dest, const=None, replacement="", help=None, **kwargs):
-        """Create the verbosity action with fixed ``nargs=0`` and ``default=SUPPRESS``.
-
-        Args:
-            option_strings: Option strings of the deprecated flag.
-            dest: Destination attribute of the minimum verbosity.
-            const: Minimum verbosity: 1 for INFO, 2 for DEBUG.
-            replacement: Option string to mention in the warning.
-            help: Help text (use ``argparse.SUPPRESS`` to hide the flag).
-            **kwargs: Ignored ``nargs`` and ``default``; both are fixed.
-        """
-        kwargs.pop("nargs", None)
-        kwargs.pop("default", None)
-        super().__init__(
-            option_strings,
-            dest,
-            nargs=0,
-            const=const,
-            default=argparse.SUPPRESS,
-            help=help,
-            **kwargs,
-        )
-        self.replacement = replacement
-
     def __call__(self, parser, namespace, values, option_string=None):
-        warnings.warn(
-            f"[DEPRECATED] `{'/'.join(self.option_strings)}` is deprecated, "
-            f"use `{self.replacement}` instead",
-            UserWarning,
-        )
-        setattr(namespace, self.dest, max(getattr(namespace, self.dest, 0), self.const))
+        verbosity = max(getattr(namespace, self.dest, 0), self.const)
+        super().__call__(parser, namespace, values, "/".join(self.option_strings))
+        setattr(namespace, self.dest, verbosity)

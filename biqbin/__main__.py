@@ -3,4 +3,4 @@
 from biqbin.pipeline import main
 
 if __name__ == "__main__":
-    raise SystemExit(main(prog="biqbin", command="-m biqbin"))
+    raise SystemExit(main(prog="biqbin"))

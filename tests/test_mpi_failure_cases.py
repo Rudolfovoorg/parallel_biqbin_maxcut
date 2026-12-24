@@ -221,7 +221,7 @@ def test_compute_uses_its_own_callbacks(tmp_path):
     assert len(marker_files(log_dir, "BIQBIN_TEST_CALLBACK_OWNER_PASSED")) == 3, diagnostics
 
 
-def test_cli_setup_error_on_rank0_ends_the_job(tmp_path):  # AC-E3
+def test_cli_setup_error_on_rank0_ends_the_job(tmp_path):
     missing = tmp_path / "missing.json"
     output = tmp_path / "result.json"
     env = dict(

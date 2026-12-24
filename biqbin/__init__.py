@@ -5,6 +5,7 @@ from biqbin.data_parsers import (
     BQPFromQBODense,
     BQPFromQBOSparse,
     BQPToJson,
+    FromFile,
     MaxCutFromEdgeWeights,
     MaxCutFromJson,
     MaxCutFromMatrixMarket,
@@ -14,6 +15,7 @@ from biqbin.data_parsers import (
     QuboFromMatrixMarket,
     QuboFromQPLIB,
     QuboSolutionToJson,
+    ToFile,
 )
 from biqbin.logging import configure_logging, logger
 from biqbin.problem import ProblemBQP, ProblemMaxCut, ProblemQubo
@@ -38,6 +40,8 @@ __all__ = [
     "configure_logging",
     "get_rank",
     "init",
+    "FromFile",
+    "ToFile",
     "MaxCutSolutionToJson",
     "MaxCutFromJson",
     "MaxCutFromMatrixMarket",

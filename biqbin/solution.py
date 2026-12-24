@@ -38,18 +38,19 @@ class SolutionMaxCut(PrettyPrint):
         """
 
     @classmethod
-    def from_args(cls, args: Namespace, result: dict, problem: ProblemMaxCut) -> Self:
+    def from_args(cls, args: Namespace, result: dict, problem: ProblemMaxCut, **kwargs) -> Self:
         """Build the solution from the raw solver result.
 
         Args:
             args: Parsed command-line arguments.
             result: Raw result dict returned by the solver on rank 0.
             problem: Problem that was solved.
+            **kwargs: Extra keyword arguments forwarded to the constructor.
 
         Returns:
             The solution instance.
         """
-        return cls(result, problem)
+        return cls(result, problem, **kwargs)
 
     @property
     def solution(self) -> dict:

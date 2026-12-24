@@ -45,16 +45,17 @@ class FromFile(ABC):
         parser.add_argument("problem_instance", help="Path to the problem instance file")
 
     @classmethod
-    def from_args(cls, args: Namespace) -> Self:
+    def from_args(cls, args: Namespace, **kwargs) -> Self:
         """Build the reader from parsed command-line arguments.
 
         Args:
             args: Parsed command-line arguments.
+            **kwargs: Extra keyword arguments forwarded to the constructor.
 
         Returns:
             The reader for ``args.problem_instance``.
         """
-        return cls(args.problem_instance)
+        return cls(args.problem_instance, **kwargs)
 
     @abstractmethod
     def read(self) -> ProblemMaxCut: ...
@@ -333,17 +334,18 @@ class ToFile(ABC):
         parser.add_argument("-o", "--output", help="set custom output file path")
 
     @classmethod
-    def from_args(cls, args: Namespace, solution: SolutionMaxCut) -> Self:
+    def from_args(cls, args: Namespace, solution: SolutionMaxCut, **kwargs) -> Self:
         """Build the writer from parsed command-line arguments.
 
         Args:
             args: Parsed command-line arguments.
             solution: Solution to write.
+            **kwargs: Extra keyword arguments forwarded to the constructor.
 
         Returns:
             The writer for ``solution``.
         """
-        return cls(solution)
+        return cls(solution, **kwargs)
 
     def write_from_args(self, args: Namespace) -> None:
         """Write the solution where the command-line arguments say.

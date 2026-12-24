@@ -41,6 +41,13 @@ QUBO also supports:
 
 - `qplib` for the [qplib file format](#qplib-format-for-qubos)
 
+BQP has its own formats:
+
+- `bqp`, the default, for the [BQP text format](BQP_INPUT_EXAMPLE.md)
+- `json` for the [BQP JSON format](BQP_INPUT_EXAMPLE.md)
+- `dense` for a QBO JSON file with dense matrices, such as `tests/bqp/kcluster40_025_10_1_QBO_dense.json`
+- `sparse` for a QBO JSON file with sparse matrices, such as `tests/bqp/kcluster40_025_10_1_QBO_sparse.json`
+
 `--format` also takes `module:Class` for [your own reader class](CUSTOM_SOLVER.md#running-a-custom-component-without-a-script).
 
 ## Python Example
@@ -182,10 +189,11 @@ minimize
 0 # number of non-default constraint names
 ```
 
-### `ToFile` class
+### `FromFile` class
 
-Python versions of the solver use a `ToFile` class, split into seperate subclasses to read different types of input formats, instances/problems.
-`ToFile` derived class needs to implement `read(filename: str)` method that returns and instance of a `ProblemMaxCut` class (or it's subclass, such as `ProblemQubo` class).
+Every reader is a subclass of `biqbin.FromFile`, whose constructor takes the filename.
+A subclass implements `read()`, which returns a `ProblemMaxCut` or one of its subclasses, such as `ProblemQubo`.
+See [what the command line expects](CUSTOM_SOLVER.md#what-the-command-line-expects) of your own reader.
 
 ## BQP input example
 

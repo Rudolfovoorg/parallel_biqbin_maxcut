@@ -532,7 +532,7 @@ Failure to create the logging directory or open a rank's log file causes an erro
 
 Use separate directories for concurrent jobs.
 
-Custom command-line entry points can configure rank logging with `configure_rank_logging()` from `biqbin.logging` after argument parsing and MPI initialization.
+Custom command-line entry points can configure rank logging with `configure_rank_logging()` from `biqbin.logging` after argument parsing and MPI initialization. `biqbin.pipeline.main` does this for you.
 
 ### Compile-time logging level
 

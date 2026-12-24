@@ -128,42 +128,34 @@
   remain in original units, including the original offset.
 - Added regression coverage for version comparisons and saved scaling metadata.
 - Updated the Python solver version from 2.0.5 to 3.0.0.
-- Added register_arguments and from_args classmethods to the reader (FromFile),
-  problem (ProblemMaxCut), solver (MaxCutSolver), solution (SolutionMaxCut) and
-  writer (ToFile, which also gained write_from_args). Each component now
-  declares and reads its own command-line arguments.
-- Added problem_class on the readers and solution_class on the solvers, and a
-  new MaxCutSolver.solve() that returns the raw result dict. compute() in the
-  MaxCut, QUBO and BQP solvers now builds its solution from solve() and returns
-  the same objects as before.
-- Added biqbin/arguments.py with parse_time_limit and DeprecatedAlias, and
-  tests/test_pipeline.py covering the new hooks. tests/test_time_limit_parsing.py
-  now tests parse_time_limit from biqbin.arguments.
-- Added biqbin/pipeline.py with ProblemType, PROBLEM_TYPES, register_solver,
-  Pipeline (with run), parse_args and main. They build the maxcut, qubo and bqp
-  CLIs from the components' register_arguments and from_args, with the same
-  options as before, and run the stages in order.
-- The CLI scripts (biqbin_maxcut.py, biqbin_qubo.py, biqbin_bqp.py and
-  biqbin_heuristic.py) now run through biqbin.pipeline, and --help groups the
-  options by component.
-- -o "" now means the default output path in every script, and biqbin_bqp.py no
-  longer logs a separate "Initial solution:" line at INFO.
-- An error during setup (log directory, instance file, -s file or solver
-  construction) on any rank now prints the rank and the error, and aborts the
-  MPI job with code 10. Before, an error on one rank could leave the job
-  hanging. Bad content in the -s file is reported as "cannot read initial
-  solution" with the file's path.
 - Added python -m biqbin --problem maxcut|qubo|bqp, one command for every problem
-  type, and the options --solver and --writer on every CLI. --format, --solver and
-  --writer also take module:Class, so a custom reader, solver or writer runs
-  without its own script. The abbreviations --s, --so and --sol are now ambiguous
-  between --solution and --solver and are rejected.
-- Added --config FILE to every CLI. It reads option values from a TOML file with
-  one table per component; see doc/CONFIGURATION.md. The command line wins over
-  the file, and the file wins over the defaults. Added --no-optimize,
-  --no-overwrite and --no-collect-root-data to turn off a flag that the file sets.
-- Removed biqbin.argparsers. Use biqbin.pipeline.parse_args or main for a whole
-  CLI, register_arguments for the options of one component, and
+  type.
+- Added --solver and --writer to every CLI. --format, --solver and --writer also
+  take module:Class, so a custom reader, solver or writer runs without its own
+  script. The abbreviations --s, --so and --sol of --solution are no longer
+  accepted.
+- Added --config FILE to every CLI. It reads the options from a TOML file; see
+  doc/CONFIGURATION.md. The command line wins over the file, and the file wins
+  over the defaults. --no-optimize, --no-overwrite and --no-collect-root-data
+  turn off a flag that the file sets.
+- An error during setup (log directory, instance file, -s file or solver
+  construction) on any rank now prints the rank and the error and aborts the MPI
+  job with code 10. Before, it could leave the job hanging. Bad content in the
+  -s file is reported with the file's path.
+- The CLI scripts now share biqbin/pipeline.py, and --help groups the options by
+  component. The existing options are unchanged, except that -o "" now means the
+  default output path. biqbin_bqp.py no longer logs a separate "Initial
+  solution:" line at INFO.
+- Readers, problems, solvers, solutions and writers now declare their
+  command-line options with register_arguments and read them in from_args, so a
+  custom class can add its own. register_solver and main in biqbin.pipeline give
+  a custom solver its own script. FromFile and ToFile, the base classes of readers
+  and writers, can now be imported from biqbin.
+- Added MaxCutSolver.solve(), which returns the raw result dict, and
+  solution_class, the class of the object that compute() returns. compute()
+  returns the same objects as before.
+- Removed biqbin.argparsers. Use main or parse_args from biqbin.pipeline for a
+  whole CLI, register_arguments for your own options, and
   biqbin.arguments.parse_time_limit for time limits. parse_args returns the
-  pipeline and the arguments; the reader class is now pipeline.reader, and
-  args.format is its name.
+  pipeline and the arguments: the reader class is now pipeline.reader, and
+  args.format is its name. See doc/CUSTOM_SOLVER.md for updating a script.

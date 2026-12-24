@@ -6,9 +6,6 @@ A TOML file can hold the command-line options of a run, so that you can repeat t
 ```toml
 [pipeline]
 problem = "qubo"
-format = "json"
-solver = "default"
-writer = "json"
 verbose = 1
 log-dir = "run-logs"
 
@@ -16,7 +13,6 @@ log-dir = "run-logs"
 optimize = true
 
 [solver]
-params = "params"
 time = "1:30:00"
 collect-root-data = true
 
@@ -47,9 +43,9 @@ Every table and every key is optional. A key is the long name of an option witho
 | Table | Key | Value | Default |
 | --- | --- | --- | --- |
 | `[pipeline]` | `problem` | `"maxcut"`, `"qubo"` or `"bqp"` | none; required by `python -m biqbin` here or as `--problem` |
-| | `format` | reader name or `"module:Class"` | `"json"`; `"bqp"` for BQP |
-| | `solver` | solver name or `"module:Class"` | `"default"`; `"dwave-sa"` in `biqbin_heuristic.py` |
-| | `writer` | writer name or `"module:Class"` | `"json"` |
+| | `format` | [reader name](PROBLEM_INSTANCE_FORMATS.md#cli-command-examples) or `"module:Class"` | `"json"`; `"bqp"` for BQP |
+| | `solver` | `"default"` (the built-in solver), another registered name or `"module:Class"` | `"default"`; `"dwave-sa"` in `biqbin_heuristic.py` |
+| | `writer` | `"json"` (the built-in writer) or `"module:Class"` | `"json"` |
 | | `verbose` | `0` for warnings, `1` for INFO, `2` for DEBUG | `0` |
 | | `log-dir` | directory, or `true` for `<input stem>.logs` | no log files |
 | `[reader]` | | | |
@@ -77,13 +73,14 @@ table and the key before MPI starts.
 
 ## Precedence
 
-The command line wins over the config file, and the config file wins over the default.
+The command line wins over the config file, and the config file wins over the default. For
+example, for the time limit:
 
-| Default | Config file | Command line | Result |
-| --- | --- | --- | --- |
-| `params` | | | `params` |
-| `params` | `params = "a"` | | `a` |
-| `params` | `params = "a"` | `-p b` | `b` |
+| Config file | Command line | Result |
+| --- | --- | --- |
+| | | no limit, the default |
+| `time = 90` | | 90 minutes |
+| `time = 90` | `-t 30` | 30 minutes |
 
 To turn off a flag that the config file sets, use `--no-optimize`, `--no-collect-root-data` or
 `--no-overwrite`:
@@ -111,4 +108,5 @@ restarts = 5
 ```
 
 A flag of a custom component also gets a `--no-` option. Give an option on the command line if it
-takes several values or is registered as required.
+takes several values or is registered as required. Mutually exclusive options are checked against
+each other only when both are on the command line.

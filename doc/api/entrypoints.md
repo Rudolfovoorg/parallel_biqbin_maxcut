@@ -50,20 +50,9 @@ mpiexec -n 3 python biqbin_qubo.py tests/qubos/40/kcluster40_025_10_1.json
 mpiexec -n 3 python -m biqbin --problem qubo tests/qubos/40/kcluster40_025_10_1.json
 ```
 
-Every program takes three options that select a component:
-
-| Option | Selects | Default |
-| --- | --- | --- |
-| `--format` | Reader of the problem instance | `json`; `bqp` for BQP |
-| `--solver` | Solver | `default`; `dwave-sa` in `biqbin_heuristic.py` |
-| `--writer` | Writer of the output file | `json` |
-
-Each value is a registered name or `module:Class`. See
-[running a custom component](../CUSTOM_SOLVER.md#running-a-custom-component-without-a-script).
-
-Every program also takes `--config FILE`, which reads option values from a TOML file. The command
-line wins over the file; `--no-optimize`, `--no-collect-root-data` and `--no-overwrite` turn off
-a flag that the file sets. See the [configuration file guide](../CONFIGURATION.md).
+Every program selects its reader, solver and writer with `--format`, `--solver` and `--writer`,
+which also [load your own classes](../CUSTOM_SOLVER.md#running-a-custom-component-without-a-script).
+`--config` reads the options from a [configuration file](../CONFIGURATION.md).
 
 Use `python biqbin_maxcut.py --help` (or the corresponding script) to inspect
 its arguments. For the general command, use `python -m biqbin --problem qubo --help`. See [input formats](../PROBLEM_INSTANCE_FORMATS.md), the
@@ -71,6 +60,8 @@ its arguments. For the general command, use `python -m biqbin --problem qubo --h
 for usage details.
 
 ::: biqbin.pipeline.main
+
+::: biqbin.pipeline.parse_args
 
 ::: biqbin.pipeline.register_solver
 

@@ -9,6 +9,7 @@ for the same options.
 import importlib
 import logging
 import sys
+import time
 import traceback
 import warnings
 from argparse import SUPPRESS, ArgumentParser, Namespace, RawDescriptionHelpFormatter
@@ -290,6 +291,8 @@ class Pipeline:
                     file=sys.stderr,
                     flush=True,
                 )
+                # MPI_Abort can end the job before mpiexec has forwarded the message.
+                time.sleep(0.5)
             finally:
                 abort_mpi(10)
             raise
@@ -304,7 +307,7 @@ class Pipeline:
 
 
 class _OptionsOnly:
-    """Forwards ``add_argument`` for options only; positionals and ``required=`` are dropped."""
+    """Forwards options only; positionals, ``required=`` and mutual exclusion are dropped."""
 
     def __init__(self, parser: ArgumentParser) -> None:
         self._parser = parser
@@ -314,6 +317,9 @@ class _OptionsOnly:
             return None
         kwargs.pop("required", None)
         return self._parser.add_argument(*names, **kwargs)
+
+    def add_mutually_exclusive_group(self, **kwargs):
+        return self
 
 
 def _add_pipeline_options(parser, problem: str | None, *, general: bool) -> None:

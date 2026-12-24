@@ -41,6 +41,8 @@ QUBO also supports:
 
 - `qplib` for the [qplib file format](#qplib-format-for-qubos)
 
+`--format` also takes `module:Class` for [your own reader class](CUSTOM_SOLVER.md#running-a-custom-component-without-a-script).
+
 ## Python Example
 
 There is a separate Python class for each of the supported formats split between Max-Cut and QUBO data parsers. Implementation is located in [Python data parsers](https://github.com/Rudolfovoorg/parallel_biqbin_maxcut/blob/main/biqbin/data_parsers.py)

@@ -88,23 +88,97 @@ class CustomSolver(QUBOSolver):
         return x
 ```
 
+## Running a custom component without a script
+
+`python -m biqbin` and the `biqbin_*.py` scripts load your own classes by name. Give
+`--solver`, `--format` (the reader) or `--writer` the value `module:Class`:
+
+```bash
+export OPENBLAS_NUM_THREADS=1 GOTO_NUM_THREADS=1 OMP_NUM_THREADS=1
+mpiexec -n 3 python -m biqbin --problem qubo \
+  --solver biqbin_heuristic:QuboDwaveSampler \
+  tests/qubos/40/kcluster40_025_10_1.json
+```
+
+The module must be importable on every MPI rank. `python -m biqbin` searches the current
+directory. A script such as `biqbin_qubo.py` searches its own directory.
+
+A class that cannot be imported, or that does not fit the problem type, is reported as a
+command-line error before MPI starts.
+
+### Adding your own options
+
+The command line is built from the selected classes through two class methods. Override them
+only if your class needs its own options, and call `super()` in both:
+
+- `register_arguments` adds the options of the class to the command line. `super()` adds the
+  standard ones.
+- `from_args` builds the object from the parsed options. In a solver, pass your own constructor
+  arguments to `super()` as keywords. Readers, writers and solutions take no extra keywords:
+  build the object with `super().from_args(...)`, set your attributes on it and return it.
+
+```python
+from biqbin import QUBOSolver
+
+
+class RestartSolver(QUBOSolver):
+    def __init__(self, *args, restarts: int = 1, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.restarts = restarts
+
+    @classmethod
+    def register_arguments(cls, parser):
+        super().register_arguments(parser)
+        parser.add_argument("--restarts", type=int, default=1, help="heuristic restarts")
+
+    @classmethod
+    def from_args(cls, args, problem, **kwargs):
+        return super().from_args(args, problem, restarts=args.restarts, **kwargs)
+```
+
+Write the short flags of your own options separately, for example `-c -x` and not `-cx`.
+Older Python 3.12 releases reject the cluster.
+
+### What the command line expects
+
+- **Solver:** the command line calls `solve()`, not `compute()`, so an overridden `compute()`
+  does not run. To use your own result class, set `solution_class` on the solver.
+- **Reader:** set `problem_class` to the class that `read()` returns, and pass
+  `self.optimize_input` on to the problem that `read()` builds. Otherwise `-O` has no effect.
+- **Writer:** subclass `biqbin.data_parsers.ToFile` or one of the writers in `biqbin`. Its
+  constructor takes the solution.
+
+### Giving a solver its own script
+
+Register the solver under a name with `register_solver`, then call `main`, as
+`biqbin_heuristic.py` does:
+
+```python
+from biqbin.pipeline import main, register_solver
+
+if __name__ == "__main__":
+    register_solver("qubo", "restart", RestartSolver)
+    raise SystemExit(main(prog="my_solver.py", problem="qubo", solver="restart"))
+```
+
+See [command-line programs](api/entrypoints.md#command-line-programs) for both functions.
+
 ## Logging in custom solvers
 
 Use `biqbin.logger` to report values already computed by callbacks. Enabling DEBUG
 must not trigger additional solver or heuristic evaluations. Native diagnostics
 use the same logger; compile with `make LOG_LEVEL=DEBUG` to retain DEBUG calls.
 
-For an entry point using a BiqBin argument parser, configure rank files after
-argument parsing and MPI initialization, before reading or solving the problem:
+A solver run through `python -m biqbin`, a `biqbin_*.py` script or `biqbin.pipeline.main`
+gets `--log-dir` without extra code. In a hand-written script, configure rank files after
+MPI initialization, before reading or solving the problem:
 
 ```python
-from biqbin import init, get_rank
-from biqbin.argparsers import ArgParserQubo
+from biqbin import get_rank, init
 from biqbin.logging import configure_rank_logging
 
-args = ArgParserQubo().parse_args()
 init()
-configure_rank_logging(args.log_dir, get_rank())
+configure_rank_logging("my.logs", get_rank())
 ```
 
 Without `--log-dir`, logs go only to stderr. Bare `--log-dir` selects

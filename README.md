@@ -632,6 +632,17 @@ mpiexec -n 3 python3 biqbin_bqp.py \
 
 See [BQP input example](doc/BQP_INPUT_EXAMPLE.md) for supported representations.
 
+### General command
+
+`python -m biqbin` runs any problem type: `maxcut`, `qubo` or `bqp`.
+
+```bash
+mpiexec -n 3 python3 -m biqbin --problem qubo \
+  tests/qubos/40/kcluster40_025_10_1.json
+```
+
+To run your own solver, reader or writer class without a script, see [Custom solver guide](doc/CUSTOM_SOLVER.md#running-a-custom-component-without-a-script).
+
 ### Common Python CLI options
 
 | Option | Purpose |
@@ -645,7 +656,9 @@ See [BQP input example](doc/BQP_INPUT_EXAMPLE.md) for supported representations.
 | `-t TIME`, `--time TIME` | Set the running time limit |
 | `-v`, `--verbose` | Increase logging verbosity |
 | `--log-dir [DIR]` | Enable additional per-rank log files |
-| `--format FORMAT` | Select an input format |
+| `--format FORMAT` | Select an input format by name, or a reader class as `module:Class` |
+| `--solver SOLVER` | Select a solver by name or as `module:Class` |
+| `--writer WRITER` | Select an output writer by name or as `module:Class` |
 | `-h`, `--help` | Display CLI help |
 
 Run the relevant Python entry point with `--help` for its exact supported options.
@@ -731,6 +744,7 @@ Python entry points:
 - [`biqbin_qubo.py`](biqbin_qubo.py) — QUBO.
 - [`biqbin_heuristic.py`](biqbin_heuristic.py) — custom heuristic.
 - [`biqbin_bqp.py`](biqbin_bqp.py) — general BQP.
+- [`python -m biqbin`](biqbin/__main__.py) — any problem type, with custom components.
 
 Documentation:
 

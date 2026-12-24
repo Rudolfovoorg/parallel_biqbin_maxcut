@@ -1,22 +1,17 @@
 """Runtime pipeline: build a problem CLI from its components and run them in order.
 
-The stages are reader (``--format``) -> problem -> solver -> solution -> writer. Each
-component adds its own command-line options with ``register_arguments`` and is built from the
-parsed arguments with ``from_args``.
+The stages are reader (``--format``) -> problem -> solver (``--solver``) -> solution -> writer
+(``--writer``). Each component adds its own command-line options with ``register_arguments`` and
+is built from the parsed arguments with ``from_args``.
 """
 
+import importlib
 import logging
 import sys
 import traceback
 import warnings
-from argparse import (
-    SUPPRESS,
-    ArgumentParser,
-    ArgumentTypeError,
-    Namespace,
-    RawDescriptionHelpFormatter,
-)
-from collections.abc import Callable, Sequence
+from argparse import SUPPRESS, ArgumentParser, Namespace, RawDescriptionHelpFormatter
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -129,18 +124,21 @@ PROBLEM_TYPES: dict[str, ProblemType] = {
 """Problem types by name."""
 
 _FORMAT_HELP = {
+    None: "problem instance file format; the names depend on the problem type",
     "maxcut": "Max-Cut problem instance file format. mm is MatrixMarket, ew is edge-weight Stanford GSet style",
     "qubo": "QUBO problem instance file format. Valid formats are ('json', 'mm', 'ew', 'qplib')",
     "bqp": "BQP problem instance file format. Valid formats are ('json', 'bqp', 'sparse', 'dense'); Defaults to 'bqp'",
 }
 
-# A solver's family is the first of these in its MRO.
+# A class's family is the first of these in its MRO. issubclass does not tell families apart:
+# the QUBO and BQP classes subclass the Max-Cut ones.
 _SOLVER_FAMILIES = (QUBOSolver, BQPSolver, MaxCutSolver)
+_PROBLEM_FAMILIES = (ProblemQubo, ProblemBQP, ProblemMaxCut)
 
 _SECTIONS = ("reader", "problem", "solver", "solution", "writer")
 
 _EPILOG = (
-    "reader (--format) -> problem -> solver -> solution -> writer\n"
+    "reader (--format) -> problem -> solver (--solver) -> solution -> writer (--writer)\n"
     "For more information please visit https://github.com/Rudolfovoorg/parallel_biqbin_maxcut"
 )
 
@@ -152,6 +150,27 @@ def _problem_type(problem: str) -> ProblemType:
         raise ValueError(
             f"unknown problem type {problem!r}, choose from {tuple(PROBLEM_TYPES)}"
         ) from None
+
+
+def _family(cls: type, families: tuple[type, ...]) -> type | None:
+    return next((base for base in cls.__mro__ if base in families), None)
+
+
+def _check_solver(problem_type: ProblemType, solver: type[MaxCutSolver]) -> None:
+    """Raise ``ValueError`` if the solver does not belong to the problem's family."""
+    base = problem_type.solver_base
+    family = _family(solver, _SOLVER_FAMILIES)
+    if family is not base:
+        raise ValueError(
+            f"solver {solver.__name__} does not fit problem {problem_type.name!r}: "
+            f"expected a {base.__name__} subclass, got family {getattr(family, '__name__', None)}"
+        )
+    if not issubclass(solver.solution_class, problem_type.solution):
+        raise ValueError(
+            f"solver {solver.__name__} does not fit problem {problem_type.name!r}: its "
+            f"solution_class {solver.solution_class.__name__} is not a subclass of "
+            f"{problem_type.solution.__name__}"
+        )
 
 
 def register_solver(problem: str, name: str, solver: type[MaxCutSolver]) -> None:
@@ -177,20 +196,46 @@ def register_solver(problem: str, name: str, solver: type[MaxCutSolver]) -> None
         raise ValueError(
             f"solver name {name!r} of problem {problem!r} is already bound to {bound.__name__}"
         )
-    base = problem_type.solver_base
-    family = next((cls for cls in solver.__mro__ if cls in _SOLVER_FAMILIES), None)
-    if family is not base:
-        raise ValueError(
-            f"solver {solver.__name__} does not fit problem {problem!r}: "
-            f"expected a {base.__name__} subclass, got family {getattr(family, '__name__', None)}"
-        )
-    if not issubclass(solver.solution_class, problem_type.solution):
-        raise ValueError(
-            f"solver {solver.__name__} does not fit problem {problem!r}: its solution_class "
-            f"{solver.solution_class.__name__} is not a subclass of "
-            f"{problem_type.solution.__name__}"
-        )
+    _check_solver(problem_type, solver)
     problem_type.solvers[name] = solver
+
+
+def _resolve(problem_type: ProblemType, option: str, value: str) -> type:
+    """The class that ``--<option> <value>`` names; ``ValueError`` if it does not fit."""
+    registry, base = {
+        "format": (problem_type.readers, FromFile),
+        "solver": (problem_type.solvers, MaxCutSolver),
+        "writer": (problem_type.writers, ToFile),
+    }[option]
+    if ":" in value:
+        module_name, _, class_name = value.partition(":")
+        try:
+            component = getattr(importlib.import_module(module_name), class_name)
+        except Exception as error:  # importing runs the user's module, which may raise anything
+            raise ValueError(f"cannot import '{value}': {type(error).__name__}: {error}") from error
+    else:
+        name = value.lower() if option == "format" else value
+        if name not in registry:
+            names = tuple(registry)
+            raise ValueError(
+                f"invalid format: {name}, choose from {names}"
+                if option == "format"
+                else f"unknown {option} '{name}', choose from {names} or module:Class"
+            )
+        component = registry[name]
+
+    if not (isinstance(component, type) and issubclass(component, base)):
+        raise ValueError(f"'{value}' is not a {base.__name__} subclass")
+    if option == "format":
+        problem_class = component.problem_class
+        if _family(problem_class, _PROBLEM_FAMILIES) is not problem_type.problem:
+            raise ValueError(
+                f"reader {component.__name__} does not fit problem {problem_type.name!r}: its "
+                f"problem_class is {problem_class.__name__}, expected {problem_type.problem.__name__}"
+            )
+    elif option == "solver":
+        _check_solver(problem_type, component)
+    return component
 
 
 @dataclass(frozen=True)
@@ -269,23 +314,23 @@ class _OptionsOnly:
         return self._parser.add_argument(*names, **kwargs)
 
 
-def _format_type(names: Sequence[str]) -> Callable[[str], str]:
-    def parse_format(value: str) -> str:
-        value = value.lower()
-        if value not in names:
-            raise ArgumentTypeError(f"invalid format: {value}, choose from {tuple(names)}")
-        return value
+def _add_pipeline_options(parser, problem: str | None, *, general: bool) -> None:
+    """Add the options that no component owns.
 
-    return parse_format
-
-
-def _add_pipeline_options(parser, problem_type: ProblemType) -> None:
+    ``problem`` is ``None`` while the type is unknown; ``general`` adds ``--problem``.
+    """
+    if general:
+        parser.add_argument(
+            "--problem",
+            choices=tuple(PROBLEM_TYPES),
+            metavar="PROBLEM",
+            help=f"problem type: {', '.join(PROBLEM_TYPES)}; with -h, also lists the options of its components",
+        )
     parser.add_argument(
-        "--format",
-        default=problem_type.default_reader,
-        type=_format_type(list(problem_type.readers)),
-        help=_FORMAT_HELP[problem_type.name],
+        "--format", help=f"{_FORMAT_HELP[problem]}; or module:Class for a custom reader"
     )
+    parser.add_argument("--solver", help="solver: a registered name or module:Class")
+    parser.add_argument("--writer", help="output writer: a registered name or module:Class")
     parser.add_argument(
         "-v",
         "--verbose",
@@ -300,7 +345,7 @@ def _add_pipeline_options(parser, problem_type: ProblemType) -> None:
         metavar="LOG_DIR",
         help="also log to one file per MPI rank; optional directory defaults to <input stem>.logs in the current directory",
     )
-    if problem_type.name == "bqp":
+    if problem == "bqp" and not general:
         parser.add_argument("-j", "--json", action="store_true", help=SUPPRESS)
 
 
@@ -313,54 +358,94 @@ def parse_args(
     argv: Sequence[str] | None = None,
     *,
     prog: str,
-    problem: str,
+    problem: str | None = None,
     solver: str = "default",
     description: str | None = None,
+    command: str | None = None,
 ) -> tuple[Pipeline, Namespace]:
     """Build the CLI of a problem type from its components and parse ``argv``.
 
-    A first pass selects the reader from ``--format``; the second pass parses every option of
-    the selected components. Then it configures the ``biqbin`` logger from ``-v``. It makes no
-    MPI call and opens no file.
+    A first pass selects the components from ``--format``, ``--solver`` and ``--writer``; the
+    second pass parses every option of the selected components. Then it configures the
+    ``biqbin`` logger from ``-v``. It makes no MPI call. It opens no file, but a
+    ``module:Class`` value imports that module.
 
     Args:
         argv: Arguments to parse; ``None`` means ``sys.argv[1:]``.
         prog: Script name shown in the usage line and in error messages.
-        problem: Problem type name, a key of ``PROBLEM_TYPES``.
-        solver: Name of a solver registered for the problem type.
+        problem: Problem type name, a key of ``PROBLEM_TYPES``. ``None`` adds a required
+            ``--problem`` option that selects it.
+        solver: Name of the solver used when ``--solver`` is not given. It must be registered
+            for the problem type; keep the default when ``problem`` is ``None``.
         description: Help description; defaults to the problem type's description.
+        command: Replaces ``prog`` in the usage line only, for example ``"-m biqbin"``.
 
     Returns:
-        The selected pipeline and the parsed arguments. ``args.format`` is the reader name.
+        The selected pipeline and the parsed arguments. ``args.format`` is the reader name, or
+        the ``module:Class`` text given to ``--format``.
 
     Raises:
         ValueError: If ``problem`` or ``solver`` is not registered.
         SystemExit: On an invalid command line (exit code 2), or after ``-h``.
     """
-    problem_type = _problem_type(problem)
+    general = problem is None
+    # Every type registers the same base options, so maxcut stands in for an unknown type.
+    problem_type = _problem_type("maxcut" if general else problem)
     if solver not in problem_type.solvers:
         raise ValueError(
-            f"unknown solver {solver!r} for problem {problem!r}, "
+            f"unknown solver {solver!r} for problem {problem_type.name!r}, "
             f"choose from {tuple(problem_type.solvers)}"
         )
-    solver_cls = problem_type.solvers[solver]
-    writer_cls = problem_type.writers[problem_type.default_writer]
-    usage = f"mpirun [-n N] python3 {prog} problem_instance [options]"
+    problem_option = "--problem PROBLEM " if general else ""
+    usage = f"mpirun [-n N] python3 {command or prog} {problem_option}problem_instance [options]"
 
-    # Phase 1 has the options of phase 2, so abbreviations, short-flag clusters and value
-    # errors parse the same. Deprecated options warn in phase 2 only.
+    # Phase 1 has the options of the default components, so abbreviations, short-flag clusters
+    # and value errors parse as in phase 2. Deprecated options warn in phase 2 only.
     selector = ArgumentParser(prog=prog, usage=usage, add_help=False)
-    # Never read: phase 2 prints the help. It lets a cluster such as -vh parse here.
+    # Phase 2 prints the help, unless the problem type is missing. As a plain flag it also lets
+    # a cluster such as -vh parse here.
     selector.add_argument("-h", "--help", action="store_true", help=SUPPRESS)
-    _add_pipeline_options(selector, problem_type)
-    default_reader = problem_type.readers[problem_type.default_reader]
-    for component in _components(default_reader, solver_cls, writer_cls):
+    _add_pipeline_options(selector, problem, general=general)
+    for component in _components(
+        problem_type.readers[problem_type.default_reader],
+        problem_type.solvers[solver],
+        problem_type.writers[problem_type.default_writer],
+    ):
         component.register_arguments(_OptionsOnly(selector))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         selected, _ = selector.parse_known_args(argv)
-    reader_name = "json" if getattr(selected, "json", False) else selected.format
-    reader_cls = problem_type.readers[reader_name]
+
+    if general:
+        if selected.problem is None:
+            if not selected.help:
+                selector.error("the following arguments are required: --problem")
+            help_parser = ArgumentParser(
+                prog=prog, usage=usage, description=description or "Biqbin solver pipeline"
+            )
+            _add_pipeline_options(help_parser, None, general=True)
+            help_parser.print_help()
+            help_parser.exit()
+        problem_type = PROBLEM_TYPES[selected.problem]
+
+    defaults = {
+        "format": problem_type.default_reader,
+        "solver": solver,
+        "writer": problem_type.default_writer,
+    }
+    classes = {}
+    for option, default in defaults.items():
+        if getattr(selected, option) is None:
+            setattr(selected, option, default)
+        try:
+            classes[option] = _resolve(problem_type, option, getattr(selected, option))
+        except ValueError as error:
+            selector.error(f"argument --{option}: {error}")
+    reader_cls, solver_cls, writer_cls = classes.values()
+    # Only the bqp script has -j; elsewhere "json" may be a component's own option.
+    json_flag = problem == "bqp" and selected.json
+    if json_flag:
+        reader_cls = problem_type.readers["json"]
 
     parser = ArgumentParser(
         prog=prog,
@@ -369,15 +454,29 @@ def parse_args(
         epilog=_EPILOG,
         formatter_class=RawDescriptionHelpFormatter,
     )
-    _add_pipeline_options(parser.add_argument_group("pipeline"), problem_type)
+    _add_pipeline_options(parser.add_argument_group("pipeline"), problem_type.name, general=general)
+    parser.set_defaults(**defaults)
     for section, component in zip(_SECTIONS, _components(reader_cls, solver_cls, writer_cls)):
         component.register_arguments(parser.add_argument_group(f"{section} ({component.__name__})"))
     args = parser.parse_args(argv)
-    if getattr(args, "json", False):
+    # A selected component's own option can take a value that phase 1 gave to a selector.
+    for dest in ("problem", "format", "json", "solver", "writer"):
+        if (
+            hasattr(selected, dest)
+            and hasattr(args, dest)
+            and getattr(selected, dest) != getattr(args, dest)
+        ):
+            parser.error(
+                f"option --{dest} was parsed differently once all options were known; "
+                "spell it out in full"
+            )
+    if json_flag:
         warnings.warn(
             "[DEPRECATED] `-j`, `--json` is deprecated, please use --format json", UserWarning
         )
-    args.format = reader_name
+        args.format = "json"
+    elif ":" not in args.format:
+        args.format = args.format.lower()
 
     owners = {
         "problem_instance": reader_cls,
@@ -413,23 +512,32 @@ def main(
     argv: Sequence[str] | None = None,
     *,
     prog: str,
-    problem: str,
+    problem: str | None = None,
     solver: str = "default",
     description: str | None = None,
+    command: str | None = None,
 ) -> int:
     """Parse the command line and run the pipeline.
 
     Args:
         argv: Arguments to parse; ``None`` means ``sys.argv[1:]``.
         prog: Script name shown in the usage line and in error messages.
-        problem: Problem type name, a key of ``PROBLEM_TYPES``.
-        solver: Name of a solver registered for the problem type.
+        problem: Problem type name, a key of ``PROBLEM_TYPES``. ``None`` adds a required
+            ``--problem`` option that selects it.
+        solver: Name of the solver used when ``--solver`` is not given. It must be registered
+            for the problem type; keep the default when ``problem`` is ``None``.
         description: Help description; defaults to the problem type's description.
+        command: Replaces ``prog`` in the usage line only, for example ``"-m biqbin"``.
 
     Returns:
         The exit code of ``Pipeline.run``.
     """
     pipeline, args = parse_args(
-        argv, prog=prog, problem=problem, solver=solver, description=description
+        argv,
+        prog=prog,
+        problem=problem,
+        solver=solver,
+        description=description,
+        command=command,
     )
     return pipeline.run(args)

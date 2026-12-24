@@ -13,6 +13,9 @@ and heuristics. See the [custom solver guide](../CUSTOM_SOLVER.md) and
     options:
       members:
         - problem
+        - register_arguments
+        - from_args
+        - solve
         - compute
         - initial_sdp_bound
         - sdp_bound

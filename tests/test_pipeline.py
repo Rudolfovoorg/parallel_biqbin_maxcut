@@ -1071,3 +1071,76 @@ def test_solver_from_args_bad_solution_content_names_the_file(rank, tmp_path, co
         RecordingSolver.from_args(args, "p")
     assert "cannot read initial solution" in str(raised.value)
     assert str(path) in str(raised.value)
+
+
+# ============================================================ group 5: component selection
+
+
+@pytest.mark.parametrize(
+    ("problem", "option", "value", "messages"),
+    [
+        (
+            "qubo",
+            "--solver",
+            "no_such_module:X",
+            ["cannot import 'no_such_module:X'", "ModuleNotFoundError"],
+        ),
+        ("qubo", "--solver", "biqbin:BQPSolver", ["expected a QUBOSolver subclass"]),
+        ("maxcut", "--format", "biqbin:QuboFromJson", ["ProblemQubo"]),
+        ("qubo", "--writer", "biqbin:QUBOSolver", ["ToFile"]),
+    ],
+    ids=["import-error", "solver-family", "reader-family", "wrong-base"],
+)
+def test_wrong_component_is_an_argparse_error(capsys, problem, option, value, messages):  # AC-C2
+    with pytest.raises(SystemExit) as exit_info:
+        pipeline_parse(problem, ["x.json", option, value])
+    assert exit_info.value.code == 2
+    _, found, message = capsys.readouterr().err.partition(f"argument {option}: ")
+    assert found
+    for text in messages:
+        assert text in message
+
+
+class FormaSolver(QUBOSolver):
+    """Its option is spelled like an abbreviation of ``--format``."""
+
+    @classmethod
+    def register_arguments(cls, parser):
+        super().register_arguments(parser)
+        parser.add_argument("--forma")
+
+
+def test_plugin_option_that_changes_a_selector_is_an_error(qubo_solvers, capsys):  # AC-C3
+    register_solver("qubo", "forma", FormaSolver)
+    with pytest.raises(SystemExit) as exit_info:
+        pipeline_parse("qubo", ["x.json", "--solver", "forma", "--forma", "qplib"])
+    assert exit_info.value.code == 2
+    assert "option --format was parsed differently" in capsys.readouterr().err
+
+
+def general_parse(argv):
+    """Call parse_args the way ``python -m biqbin`` does."""
+    return parse_args(argv, prog="biqbin", problem=None, command="-m biqbin")
+
+
+def test_general_command_requires_problem(capsys):  # AC-C4
+    with pytest.raises(SystemExit) as exit_info:
+        general_parse(["x.json"])
+    assert exit_info.value.code == 2
+    assert "the following arguments are required: --problem" in capsys.readouterr().err
+
+
+def test_general_command_help_without_problem(capsys):  # AC-C4
+    with pytest.raises(SystemExit) as exit_info:
+        general_parse(["-h"])
+    assert exit_info.value.code == 0
+    out = capsys.readouterr().out
+    usage = "mpirun [-n N] python3 -m biqbin --problem PROBLEM problem_instance [options]"
+    for text in ("maxcut", "qubo", "bqp", usage):
+        assert text in out
+
+
+def test_general_command_uses_default_reader_of_problem(restore_biqbin_logger):  # AC-C4
+    pipeline, args = general_parse(["--problem", "bqp", "x.data"])
+    assert pipeline.reader is BQPFromBQPFile
+    assert args.format == "bqp"

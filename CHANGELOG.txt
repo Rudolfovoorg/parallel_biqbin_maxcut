@@ -156,3 +156,8 @@
   MPI job with code 10. Before, an error on one rank could leave the job
   hanging. Bad content in the -s file is reported as "cannot read initial
   solution" with the file's path.
+- Added python -m biqbin --problem maxcut|qubo|bqp, one command for every problem
+  type, and the options --solver and --writer on every CLI. --format, --solver and
+  --writer also take module:Class, so a custom reader, solver or writer runs
+  without its own script. The abbreviations --s, --so and --sol are now ambiguous
+  between --solution and --solver and are rejected.

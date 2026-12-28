@@ -45,6 +45,9 @@ class ProblemMaxCut(PrettyPrint):
     def register_arguments(cls, parser: ArgumentParser) -> None:
         """Add the command-line options owned by the problem.
 
+        To add your own options, override this and call ``super().register_arguments(parser)``
+        first.
+
         Args:
             parser: Parser or argument group to add the options to.
         """

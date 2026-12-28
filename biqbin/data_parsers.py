@@ -20,7 +20,7 @@ class FromFile(ABC):
     """
 
     problem_class: ClassVar[type[ProblemMaxCut]] = ProblemMaxCut
-    """Problem class that ``read()`` returns."""
+    """Problem class that ``read()`` returns. A QUBO or BQP reader must set it."""
 
     def __init__(
         self, filename: str, problem_name: str | None = None, optimize_input: bool = False
@@ -39,6 +39,9 @@ class FromFile(ABC):
     def register_arguments(cls, parser: ArgumentParser) -> None:
         """Add the command-line options owned by the reader.
 
+        To add your own options, override this and call ``super().register_arguments(parser)``
+        first.
+
         Args:
             parser: Parser or argument group to add the options to.
         """
@@ -50,7 +53,8 @@ class FromFile(ABC):
 
         Args:
             args: Parsed command-line arguments.
-            **kwargs: Extra keyword arguments forwarded to the constructor.
+            **kwargs: Constructor arguments that a subclass adds. An override passes them to
+                ``super().from_args``.
 
         Returns:
             The reader for ``args.problem_instance``.
@@ -322,6 +326,9 @@ class ToFile(ABC):
     def register_arguments(cls, parser: ArgumentParser) -> None:
         """Add the command-line options owned by the writer.
 
+        To add your own options, override this and call ``super().register_arguments(parser)``
+        first.
+
         Args:
             parser: Parser or argument group to add the options to.
         """
@@ -340,7 +347,8 @@ class ToFile(ABC):
         Args:
             args: Parsed command-line arguments.
             solution: Solution to write.
-            **kwargs: Extra keyword arguments forwarded to the constructor.
+            **kwargs: Constructor arguments that a subclass adds. An override passes them to
+                ``super().from_args``.
 
         Returns:
             The writer for ``solution``.

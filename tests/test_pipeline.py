@@ -6,12 +6,12 @@ a test.
 
 import dataclasses
 import logging
-import warnings
 from argparse import Namespace
 
 import pytest
 
 import biqbin.logging as biqbin_logging
+from biqbin.arguments import parse_time_limit
 from biqbin.biqbin_base import BQPSolver, QUBOSolver
 from biqbin.data_parsers import (
     BQPFromBQPFile,
@@ -35,7 +35,7 @@ SCRIPTS = {"maxcut": "biqbin_maxcut.py", "qubo": "biqbin_qubo.py", "bqp": "biqbi
 
 
 def pipeline_parse(problem, argv, **kwargs):
-    """Call parse_args the way the problem's script will call it."""
+    """Call parse_args the way the problem's script calls it."""
     return parse_args(argv, prog=SCRIPTS[problem], problem=problem, **kwargs)
 
 
@@ -43,11 +43,9 @@ def heuristic_parse(argv, **kwargs):
     return parse_args(argv, prog="biqbin_heuristic.py", problem="qubo", solver="dwave-sa", **kwargs)
 
 
-def recorded_warnings(func):
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        value = func()
-    return value, [str(w.message) for w in caught if issubclass(w.category, UserWarning)]
+def general_parse(argv):
+    """Call parse_args the way ``python -m biqbin`` does."""
+    return parse_args(argv, prog="biqbin")
 
 
 @pytest.fixture(autouse=True)
@@ -118,6 +116,7 @@ def test_cli_defaults(dwave_solver, cli, selected):
     assert vars(args) == {**CLI_DEFAULTS, **selected}
 
 
+@pytest.mark.filterwarnings("ignore::UserWarning")  # -j is deprecated
 @pytest.mark.parametrize(
     ("problem", "argv", "reader", "changed"),
     [
@@ -150,9 +149,100 @@ def test_cli_defaults(dwave_solver, cli, selected):
     ids=["bqp", "maxcut"],
 )
 def test_cli_options_reach_their_dest(problem, argv, reader, changed):
-    (pipeline, args), _ = recorded_warnings(lambda: pipeline_parse(problem, ["x.json", *argv]))
+    pipeline, args = pipeline_parse(problem, ["x.json", *argv])
     assert vars(args) == {**CLI_DEFAULTS, "solver": "default", **changed}
     assert pipeline.reader is reader
+
+
+def test_parse_args_makes_no_mpi_call_and_no_file(monkeypatch, tmp_path):
+    def no_mpi():
+        raise AssertionError("parse_args must not call MPI")
+
+    for target in ("biqbin.pipeline.init", "biqbin.pipeline.get_rank"):
+        monkeypatch.setattr(target, no_mpi)
+    monkeypatch.setattr("biqbin.biqbin_base.get_rank", no_mpi)
+    monkeypatch.chdir(tmp_path)
+    root = logging.getLogger()
+    root_state = (root.handlers[:], root.level)
+
+    pipeline_parse("qubo", ["x.json", "-vv", "--log-dir"])
+
+    logger = logging.getLogger("biqbin")
+    assert logger.level == logging.DEBUG
+    assert not any(isinstance(h, logging.FileHandler) for h in logger.handlers)
+    assert (root.handlers, root.level) == root_state
+    assert not (tmp_path / "x.logs").exists()
+
+
+# ------------------------------------------------------------------------ deprecated options
+
+
+@pytest.mark.parametrize("cluster", ["-jc", "-cj"])
+def test_bqp_json_flag_in_short_cluster(cluster):
+    with pytest.warns(UserWarning) as caught:
+        pipeline, args = pipeline_parse("bqp", ["x.json", cluster])
+    assert pipeline.reader is BQPFromJson
+    assert args.collect_root_data is True
+    assert args.format == "json"
+    assert [str(w.message) for w in caught] == [
+        "[DEPRECATED] `-j`, `--json` is deprecated, please use --format json"
+    ]
+
+
+@pytest.mark.parametrize("problem", list(SCRIPTS))
+def test_collect_heur_data_warns_once(problem):
+    with pytest.warns(UserWarning) as caught:
+        _, args = pipeline_parse(problem, ["x.json", "--collect-heur-data"])
+    assert args.collect_root_data is True
+    assert [str(w.message) for w in caught] == [
+        "[DEPRECATED] `--collect-heur-data` is deprecated, use `--collect-root-data` instead"
+    ]
+
+
+DEBUG_WARNING = "[DEPRECATED] `-d/--debug` is deprecated, use `-vv` instead"
+INFO_WARNING = "[DEPRECATED] `-i/--info` is deprecated, use `-v` instead"
+
+
+@pytest.mark.parametrize(
+    ("flags", "verbose", "deprecations"),
+    [
+        (["-i"], 1, [INFO_WARNING]),
+        (["-vv", "-i"], 2, [INFO_WARNING]),
+        (["-d", "-i"], 2, [DEBUG_WARNING, INFO_WARNING]),
+    ],
+)
+def test_heuristic_deprecated_verbosity(dwave_solver, flags, verbose, deprecations):
+    with pytest.warns(UserWarning) as caught:
+        _, args = heuristic_parse(["x.json", *flags])
+    assert args.verbose == verbose
+    assert [str(w.message) for w in caught] == deprecations
+
+
+# -------------------------------------------------------------------------------------- help
+
+
+def test_heuristic_help(dwave_solver, capsys):
+    description = "Biqbin QUBO solver with DWave heuristic"
+    with pytest.raises(SystemExit) as exit_info:
+        heuristic_parse(["-h"], description=description)
+    assert exit_info.value.code == 0
+    out = capsys.readouterr().out
+    assert "mpirun [-n N] python3 biqbin_heuristic.py" in out
+    assert description in out
+    assert "solver (QuboDwaveSampler)" in out
+    assert "--debug" not in out
+    assert "--info" not in out
+    assert "--collect-heur-data" not in out
+
+
+def test_help_in_short_cluster(capsys):
+    with pytest.raises(SystemExit) as exit_info:
+        pipeline_parse("maxcut", ["x.json", "-vh"])
+    assert exit_info.value.code == 0
+    assert "mpirun [-n N] python3 biqbin_maxcut.py" in capsys.readouterr().out
+
+
+# --------------------------------------------------- component selection and register_solver
 
 
 @pytest.mark.parametrize(
@@ -176,38 +266,42 @@ def test_format_selects_built_in_reader(problem, name, reader):
     assert pipeline.reader is reader
 
 
-# ---------------------------------------------------- abbreviations and short-flag clusters
-
-
 def test_format_abbreviation_selects_reader():
     pipeline, args = pipeline_parse("qubo", ["x.json", "--form", "qplib"])
     assert pipeline.reader is QuboFromQPLIB
     assert args.format == "qplib"
 
 
-@pytest.mark.parametrize("cluster", ["-jc", "-cj"])
-def test_bqp_json_flag_in_short_cluster(cluster):
-    (pipeline, args), messages = recorded_warnings(
-        lambda: pipeline_parse("bqp", ["x.json", cluster])
-    )
-    assert pipeline.reader is BQPFromJson
-    assert args.collect_root_data is True
-    assert args.format == "json"
-    assert messages == ["[DEPRECATED] `-j`, `--json` is deprecated, please use --format json"]
-
-
-@pytest.mark.parametrize("problem", list(SCRIPTS))
-def test_collect_heur_data_warns_once(problem):
-    (_, args), messages = recorded_warnings(
-        lambda: pipeline_parse(problem, ["x.json", "--collect-heur-data"])
-    )
-    assert args.collect_root_data is True
-    assert [m for m in messages if "[DEPRECATED]" in m] == [
-        "[DEPRECATED] `--collect-heur-data` is deprecated, use `--collect-root-data` instead"
-    ]
-
-
-# --------------------------------------------------------------- register_solver family rule
+@pytest.mark.parametrize(
+    ("problem", "option", "value", "messages"),
+    [
+        (
+            "maxcut",
+            "--format",
+            "qplib",
+            ["invalid format: qplib, choose from ('json', 'mm', 'ew')"],
+        ),
+        (
+            "qubo",
+            "--solver",
+            "no_such_module:X",
+            ["cannot import 'no_such_module:X'", "ModuleNotFoundError"],
+        ),
+        ("qubo", "--solver", "biqbin:BQPSolver", ["it belongs to BQPSolver, not QUBOSolver"]),
+        ("maxcut", "--format", "biqbin:QuboFromJson", ["ProblemQubo"]),
+        ("qubo", "--writer", "biqbin:QUBOSolver", ["ToFile"]),
+    ],
+    ids=["unknown-name", "import-error", "solver-family", "reader-family", "wrong-base"],
+)
+def test_wrong_component_is_an_argparse_error(capsys, problem, option, value, messages):
+    with pytest.raises(SystemExit) as exit_info:
+        pipeline_parse(problem, ["x.json", option, value])
+    assert exit_info.value.code == 2
+    usage, found, message = capsys.readouterr().err.partition(f"argument {option}: ")
+    assert f"mpirun [-n N] python3 {SCRIPTS[problem]}" in usage
+    assert found
+    for text in messages:
+        assert text in message
 
 
 class OtherQuboSolver(QUBOSolver):
@@ -244,7 +338,7 @@ def test_register_solver_same_class_twice(qubo_solvers):
     assert qubo_solvers == {"default": QUBOSolver, "other": OtherQuboSolver}
 
 
-# ----------------------------------------------------------------------- missing base option
+# -------------------------------------------------------------------- custom solver options
 
 
 class NoSuperSolver(QUBOSolver):
@@ -253,10 +347,11 @@ class NoSuperSolver(QUBOSolver):
         parser.add_argument("--extra")
 
 
-def test_solver_without_super_options_is_an_argparse_error(qubo_solvers, capsys):
+@pytest.mark.parametrize("argv", [[], ["-p", "foo"]], ids=["no-options", "missing-option-given"])
+def test_solver_without_super_options_is_an_argparse_error(qubo_solvers, capsys, argv):
     qubo_solvers["no-super"] = NoSuperSolver
     with pytest.raises(SystemExit) as exit_info:
-        pipeline_parse("qubo", ["x.json"], solver="no-super")
+        pipeline_parse("qubo", ["x.json", *argv], solver="no-super")
     assert exit_info.value.code == 2
     assert (
         "component NoSuperSolver did not register 'params'; call super().register_arguments(parser)"
@@ -264,30 +359,199 @@ def test_solver_without_super_options_is_an_argparse_error(qubo_solvers, capsys)
     )
 
 
-# -------------------------------------------------------------- no side effects while parsing
+class FormaSolver(QUBOSolver):
+    """Its option is spelled like an abbreviation of ``--format``."""
+
+    @classmethod
+    def register_arguments(cls, parser):
+        super().register_arguments(parser)
+        parser.add_argument("--forma")
 
 
-def test_parse_args_makes_no_mpi_call_and_no_file(monkeypatch, tmp_path):
-    def no_mpi():
-        raise AssertionError("parse_args must not call MPI")
-
-    for target in ("biqbin.pipeline.init", "biqbin.pipeline.get_rank"):
-        monkeypatch.setattr(target, no_mpi)
-    monkeypatch.setattr("biqbin.biqbin_base.get_rank", no_mpi)
-    monkeypatch.chdir(tmp_path)
-    root = logging.getLogger()
-    root_state = (root.handlers[:], root.level)
-
-    pipeline_parse("qubo", ["x.json", "-vv", "--log-dir"])
-
-    logger = logging.getLogger("biqbin")
-    assert logger.level == logging.DEBUG
-    assert not any(isinstance(h, logging.FileHandler) for h in logger.handlers)
-    assert (root.handlers, root.level) == root_state
-    assert not (tmp_path / "x.logs").exists()
+def test_plugin_option_that_changes_a_selector_is_an_error(qubo_solvers, capsys):
+    register_solver("qubo", "forma", FormaSolver)
+    with pytest.raises(SystemExit) as exit_info:
+        pipeline_parse("qubo", ["x.json", "--solver", "forma", "--forma", "qplib"])
+    assert exit_info.value.code == 2
+    assert "option --format was parsed differently" in capsys.readouterr().err
 
 
-# ------------------------------------------------------------------ run order and rank split
+class ExclusiveOptionsSolver(QUBOSolver):
+    """Has two options that cannot be used together."""
+
+    @classmethod
+    def register_arguments(cls, parser):
+        super().register_arguments(parser)
+        group = parser.add_mutually_exclusive_group(required=True)
+        group.add_argument("--restarts", type=int)
+        group.add_argument("--budget", type=float)
+
+
+def test_script_solver_with_mutually_exclusive_options(qubo_solvers, capsys):
+    register_solver("qubo", "exclusive", ExclusiveOptionsSolver)
+    _, args = pipeline_parse("qubo", ["x.json", "--restarts", "3"], solver="exclusive")
+    assert args.restarts == 3
+
+    with pytest.raises(SystemExit) as exit_info:
+        pipeline_parse("qubo", ["x.json", "--restarts", "3", "--budget", "1.5"], solver="exclusive")
+    assert exit_info.value.code == 2
+    assert "not allowed with argument" in capsys.readouterr().err
+
+
+class OwnDefaultsSolver(QUBOSolver):
+    """Changes the default of an option that it inherits."""
+
+    @classmethod
+    def register_arguments(cls, parser):
+        super().register_arguments(parser)
+        parser.set_defaults(params="my_params")
+
+
+def test_script_solver_that_changes_a_default(qubo_solvers):
+    register_solver("qubo", "own-defaults", OwnDefaultsSolver)
+    _, args = pipeline_parse("qubo", ["x.json"], solver="own-defaults")
+    assert args.params == "my_params"
+
+
+# -------------------------------------------------------------------------- general command
+
+
+def test_general_command_requires_problem(capsys):
+    with pytest.raises(SystemExit) as exit_info:
+        general_parse(["x.json"])
+    assert exit_info.value.code == 2
+    assert "the following arguments are required: --problem" in capsys.readouterr().err
+
+
+def test_general_command_help_without_problem(capsys):
+    with pytest.raises(SystemExit) as exit_info:
+        general_parse(["-h"])
+    assert exit_info.value.code == 0
+    out = capsys.readouterr().out
+    usage = "mpirun [-n N] python3 -m biqbin --problem PROBLEM problem_instance [options]"
+    for text in ("maxcut", "qubo", "bqp", usage):
+        assert text in out
+
+
+def test_general_command_uses_default_reader_of_problem():
+    pipeline, args = general_parse(["--problem", "bqp", "x.data"])
+    assert pipeline.reader is BQPFromBQPFile
+    assert args.format == "bqp"
+
+
+# ------------------------------------------------------------------------------- config file
+
+RUN_CONFIG = """
+[pipeline]
+verbose = 1
+log-dir = true
+[problem]
+optimize = true
+[solver]
+time = 90
+[writer]
+output = "cfg.json"
+overwrite = true
+"""
+
+
+@pytest.mark.parametrize(
+    ("argv", "expected"),
+    [
+        (
+            [],
+            {
+                "verbose": 1,
+                "log_dir": "x.logs",
+                "optimize": True,
+                "time": 5400,  # 90 minutes
+                "output": "cfg.json",
+                "overwrite": True,
+                "params": "params",
+            },
+        ),
+        (
+            ["-v", "-t", "1:30", "-o", "cli.json", "--no-overwrite"],
+            {
+                "verbose": 2,  # -v adds to the config's 1
+                "optimize": True,
+                "time": 90,
+                "output": "cli.json",
+                "overwrite": False,
+            },
+        ),
+    ],
+    ids=["config", "command-line"],
+)
+def test_config_is_between_defaults_and_command_line(tmp_path, argv, expected):
+    config = tmp_path / "run.toml"
+    config.write_text(RUN_CONFIG)
+    _, args = pipeline_parse("qubo", ["x.json", "--config", str(config), *argv])
+    assert {dest: getattr(args, dest) for dest in expected} == expected
+
+
+class FlagsSolver(QUBOSolver):
+    """Has a flag that is on by default, one with its own constant and an optional value."""
+
+    @classmethod
+    def register_arguments(cls, parser):
+        super().register_arguments(parser)
+        parser.set_defaults(collect_root_data=True)
+        parser.add_argument(
+            "--fast", action="store_const", const="fast", dest="mode", default="exact"
+        )
+        parser.add_argument("--polish", nargs="?", const="5:00", type=parse_time_limit)
+
+
+@pytest.mark.parametrize(
+    ("line", "dest", "expected"),
+    [
+        ("collect-root-data = false", "collect_root_data", False),
+        ("fast = false", "mode", "exact"),
+        ("polish = true", "polish", 300),
+    ],
+    ids=["on-by-default", "other-constant", "without-value"],
+)
+def test_config_boolean_of_a_custom_option(qubo_solvers, tmp_path, line, dest, expected):
+    register_solver("qubo", "flags", FlagsSolver)
+    config = tmp_path / "run.toml"
+    config.write_text(f"[solver]\n{line}\n")
+    _, args = pipeline_parse("qubo", ["x.json", "--config", str(config)], solver="flags")
+    assert getattr(args, dest) == expected
+
+
+def test_selector_on_command_line_beats_config(tmp_path):
+    config = tmp_path / "run.toml"
+    config.write_text('[pipeline]\nformat = "qplib"\n')
+    pipeline, args = pipeline_parse("qubo", ["x.json", "--config", str(config), "--format", "mm"])
+    assert pipeline.reader is QuboFromMatrixMarket
+    assert args.format == "mm"
+
+
+@pytest.mark.parametrize(
+    ("content", "messages"),
+    [
+        ("[solvr]\ntime = 5", ["unknown table [solvr]"]),
+        ("[writer]\ntime = 5", ["key 'time' belongs in [solver], not [writer]"]),
+        ('[problem]\noptimize = "yes"', ["[problem] optimize must be true or false"]),
+        ('[solver]\ntime = "1:2:3:4"', ["[solver] time: Invalid time format: 1:2:3:4"]),
+        ('[pipeline]\nproblem = "bqp"', ["[pipeline] problem = 'bqp'", "'qubo'"]),
+    ],
+    ids=["unknown-table", "wrong-section", "not-a-boolean", "bad-value", "other-problem"],
+)
+def test_config_mistake_is_an_argparse_error(capsys, tmp_path, content, messages):
+    config = tmp_path / "run.toml"
+    config.write_text(content)
+    with pytest.raises(SystemExit) as exit_info:
+        pipeline_parse("qubo", ["x.json", "--config", str(config)])
+    assert exit_info.value.code == 2
+    _, found, message = capsys.readouterr().err.partition(f"config file '{config}'")
+    assert found
+    for text in messages:
+        assert text in message
+
+
+# ----------------------------------------------------------------------------- Pipeline.run
 
 RUN_ORDER = [
     "init",
@@ -381,56 +645,6 @@ def test_run_without_result_on_rank0_raises(monkeypatch, run_calls):
         recording_pipeline(run_calls, None).run(Namespace(log_dir=None, verbose=0))
 
 
-# ------------------------------------------------------------- heuristic deprecated verbosity
-
-DEBUG_WARNING = "[DEPRECATED] `-d/--debug` is deprecated, use `-vv` instead"
-INFO_WARNING = "[DEPRECATED] `-i/--info` is deprecated, use `-v` instead"
-
-
-@pytest.mark.parametrize(
-    ("flags", "verbose", "deprecations"),
-    [
-        (["-i"], 1, [INFO_WARNING]),
-        (["-vv", "-i"], 2, [INFO_WARNING]),
-        (["-d", "-i"], 2, [DEBUG_WARNING, INFO_WARNING]),
-    ],
-)
-def test_heuristic_deprecated_verbosity(dwave_solver, flags, verbose, deprecations):
-    (_, args), messages = recorded_warnings(lambda: heuristic_parse(["x.json", *flags]))
-    assert args.verbose == verbose
-    assert messages == deprecations
-
-
-# ---------------------------------------------------------------------------- heuristic help
-
-
-def test_heuristic_help(dwave_solver, capsys):
-    description = "Biqbin QUBO solver with DWave heuristic"
-    with pytest.raises(SystemExit) as exit_info:
-        heuristic_parse(["-h"], description=description)
-    assert exit_info.value.code == 0
-    out = capsys.readouterr().out
-    assert "mpirun [-n N] python3 biqbin_heuristic.py" in out
-    assert description in out
-    assert "solver (QuboDwaveSampler)" in out
-    assert "--debug" not in out
-    assert "--info" not in out
-    assert "--collect-heur-data" not in out
-
-
-# ----------------------------------------------------------- a short cluster that ends in h
-
-
-def test_help_in_short_cluster(capsys):
-    with pytest.raises(SystemExit) as exit_info:
-        pipeline_parse("maxcut", ["x.json", "-vh"])
-    assert exit_info.value.code == 0
-    assert "mpirun [-n N] python3 biqbin_maxcut.py" in capsys.readouterr().out
-
-
-# --------------------------------------------------------------------- abort on setup errors
-
-
 @pytest.mark.parametrize(
     ("component", "rank", "error"),
     [("reader", 1, ValueError("boom")), ("solver", 0, SystemExit("boom"))],
@@ -443,10 +657,10 @@ def test_run_setup_error_reports_and_aborts(monkeypatch, run_calls, capsys, comp
     pipeline = recording_pipeline(run_calls, None)
     monkeypatch.setattr(getattr(pipeline, component), "from_args", fail)
     monkeypatch.setattr("biqbin.pipeline.get_rank", lambda: rank)
-    # What stderr holds when the wait starts was printed before it.
+    # Read stderr when the wait starts: the message must be printed by then.
     monkeypatch.setattr(
         "biqbin.pipeline.time.sleep",
-        lambda seconds: events.append(("wait", capsys.readouterr().err)),
+        lambda seconds: events.append(("wait", seconds, capsys.readouterr().err)),
     )
     monkeypatch.setattr("biqbin.pipeline.abort_mpi", lambda code: events.append(("abort", code)))
 
@@ -454,208 +668,10 @@ def test_run_setup_error_reports_and_aborts(monkeypatch, run_calls, capsys, comp
         pipeline.run(Namespace(log_dir=None, verbose=0))
 
     assert raised.value is error
-    assert [name for name, _ in events] == ["wait", "abort"]
-    (_, stderr), (_, code) = events
+    assert [event[0] for event in events] == ["wait", "abort"]
+    (_, seconds, stderr), (_, code) = events
+    assert seconds > 0
     assert f"BiqBin rank {rank}: {type(error).__name__}: boom" in stderr
     assert "Traceback" in stderr
     assert code == 10
     assert "solve" not in run_calls
-
-
-# ----------------------------------------------------------------------- component selection
-
-
-@pytest.mark.parametrize(
-    ("problem", "option", "value", "messages"),
-    [
-        (
-            "maxcut",
-            "--format",
-            "qplib",
-            ["invalid format: qplib, choose from ('json', 'mm', 'ew')"],
-        ),
-        (
-            "qubo",
-            "--solver",
-            "no_such_module:X",
-            ["cannot import 'no_such_module:X'", "ModuleNotFoundError"],
-        ),
-        ("qubo", "--solver", "biqbin:BQPSolver", ["it belongs to BQPSolver, not QUBOSolver"]),
-        ("maxcut", "--format", "biqbin:QuboFromJson", ["ProblemQubo"]),
-        ("qubo", "--writer", "biqbin:QUBOSolver", ["ToFile"]),
-    ],
-    ids=["unknown-name", "import-error", "solver-family", "reader-family", "wrong-base"],
-)
-def test_wrong_component_is_an_argparse_error(capsys, problem, option, value, messages):
-    with pytest.raises(SystemExit) as exit_info:
-        pipeline_parse(problem, ["x.json", option, value])
-    assert exit_info.value.code == 2
-    usage, found, message = capsys.readouterr().err.partition(f"argument {option}: ")
-    assert f"mpirun [-n N] python3 {SCRIPTS[problem]}" in usage
-    assert found
-    for text in messages:
-        assert text in message
-
-
-class FormaSolver(QUBOSolver):
-    """Its option is spelled like an abbreviation of ``--format``."""
-
-    @classmethod
-    def register_arguments(cls, parser):
-        super().register_arguments(parser)
-        parser.add_argument("--forma")
-
-
-def test_plugin_option_that_changes_a_selector_is_an_error(qubo_solvers, capsys):
-    register_solver("qubo", "forma", FormaSolver)
-    with pytest.raises(SystemExit) as exit_info:
-        pipeline_parse("qubo", ["x.json", "--solver", "forma", "--forma", "qplib"])
-    assert exit_info.value.code == 2
-    assert "option --format was parsed differently" in capsys.readouterr().err
-
-
-class ExclusiveOptionsSolver(QUBOSolver):
-    """Has two options that cannot be used together."""
-
-    @classmethod
-    def register_arguments(cls, parser):
-        super().register_arguments(parser)
-        group = parser.add_mutually_exclusive_group(required=True)
-        group.add_argument("--restarts", type=int)
-        group.add_argument("--budget", type=float)
-
-
-def test_script_solver_with_mutually_exclusive_options(qubo_solvers, capsys):
-    register_solver("qubo", "exclusive", ExclusiveOptionsSolver)
-    _, args = pipeline_parse("qubo", ["x.json", "--restarts", "3"], solver="exclusive")
-    assert args.restarts == 3
-
-    with pytest.raises(SystemExit) as exit_info:
-        pipeline_parse("qubo", ["x.json", "--restarts", "3", "--budget", "1.5"], solver="exclusive")
-    assert exit_info.value.code == 2
-    assert "not allowed with argument" in capsys.readouterr().err
-
-
-class OwnDefaultsSolver(QUBOSolver):
-    """Changes the default of an option that it inherits."""
-
-    @classmethod
-    def register_arguments(cls, parser):
-        super().register_arguments(parser)
-        parser.set_defaults(params="my_params")
-
-
-def test_script_solver_that_changes_a_default(qubo_solvers):
-    register_solver("qubo", "own-defaults", OwnDefaultsSolver)
-    _, args = pipeline_parse("qubo", ["x.json"], solver="own-defaults")
-    assert args.params == "my_params"
-
-
-def general_parse(argv):
-    """Call parse_args the way ``python -m biqbin`` does."""
-    return parse_args(argv, prog="biqbin")
-
-
-def test_general_command_requires_problem(capsys):
-    with pytest.raises(SystemExit) as exit_info:
-        general_parse(["x.json"])
-    assert exit_info.value.code == 2
-    assert "the following arguments are required: --problem" in capsys.readouterr().err
-
-
-def test_general_command_help_without_problem(capsys):
-    with pytest.raises(SystemExit) as exit_info:
-        general_parse(["-h"])
-    assert exit_info.value.code == 0
-    out = capsys.readouterr().out
-    usage = "mpirun [-n N] python3 -m biqbin --problem PROBLEM problem_instance [options]"
-    for text in ("maxcut", "qubo", "bqp", usage):
-        assert text in out
-
-
-def test_general_command_uses_default_reader_of_problem():
-    pipeline, args = general_parse(["--problem", "bqp", "x.data"])
-    assert pipeline.reader is BQPFromBQPFile
-    assert args.format == "bqp"
-
-
-# ------------------------------------------------------------------------------- config file
-
-RUN_CONFIG = """
-[pipeline]
-verbose = 1
-log-dir = true
-[problem]
-optimize = true
-[solver]
-time = 90
-[writer]
-output = "cfg.json"
-overwrite = true
-"""
-
-
-@pytest.mark.parametrize(
-    ("argv", "expected"),
-    [
-        (
-            [],
-            {
-                "verbose": 1,
-                "log_dir": "x.logs",
-                "optimize": True,
-                "time": 5400,
-                "output": "cfg.json",
-                "overwrite": True,
-                "params": "params",
-            },
-        ),
-        (
-            ["-v", "-t", "1:30", "-o", "cli.json", "--no-overwrite"],
-            {
-                "verbose": 2,
-                "optimize": True,
-                "time": 90,
-                "output": "cli.json",
-                "overwrite": False,
-            },
-        ),
-    ],
-    ids=["config", "command-line"],
-)
-def test_config_is_between_defaults_and_command_line(tmp_path, argv, expected):
-    config = tmp_path / "run.toml"
-    config.write_text(RUN_CONFIG)
-    _, args = pipeline_parse("qubo", ["x.json", "--config", str(config), *argv])
-    assert {dest: getattr(args, dest) for dest in expected} == expected
-
-
-def test_selector_on_command_line_beats_config(tmp_path):
-    config = tmp_path / "run.toml"
-    config.write_text('[pipeline]\nformat = "qplib"\n')
-    pipeline, args = pipeline_parse("qubo", ["x.json", "--config", str(config), "--format", "mm"])
-    assert pipeline.reader is QuboFromMatrixMarket
-    assert args.format == "mm"
-
-
-@pytest.mark.parametrize(
-    ("content", "messages"),
-    [
-        ("[solvr]\ntime = 5", ["unknown table [solvr]"]),
-        ("[writer]\ntime = 5", ["key 'time' belongs in [solver], not [writer]"]),
-        ('[problem]\noptimize = "yes"', ["[problem] optimize must be true or false"]),
-        ('[solver]\ntime = "1:2:3:4"', ["[solver] time: Invalid time format: 1:2:3:4"]),
-        ('[pipeline]\nproblem = "bqp"', ["[pipeline] problem = 'bqp'", "'qubo'"]),
-    ],
-    ids=["unknown-table", "wrong-section", "not-a-boolean", "bad-value", "other-problem"],
-)
-def test_config_mistake_is_an_argparse_error(capsys, tmp_path, content, messages):
-    config = tmp_path / "run.toml"
-    config.write_text(content)
-    with pytest.raises(SystemExit) as exit_info:
-        pipeline_parse("qubo", ["x.json", "--config", str(config)])
-    assert exit_info.value.code == 2
-    _, found, message = capsys.readouterr().err.partition(f"config file '{config}'")
-    assert found
-    for text in messages:
-        assert text in message

@@ -13,7 +13,7 @@ import time
 import traceback
 import warnings
 from argparse import SUPPRESS, ArgumentParser, Namespace, RawDescriptionHelpFormatter
-from collections.abc import Sequence
+from collections.abc import Sequence, Set
 from dataclasses import dataclass
 from pathlib import Path
 from typing import NoReturn
@@ -51,7 +51,7 @@ class ProblemType:
     Attributes:
         name: Problem type name: ``"maxcut"``, ``"qubo"`` or ``"bqp"``.
         description: Description shown in the CLI help.
-        problem: Required base class of the reader's ``problem_class``.
+        problem_base: Required base class of the reader's ``problem_class``.
         solver_base: Solver family: ``MaxCutSolver``, ``QUBOSolver`` or ``BQPSolver``.
         readers: Reader classes by ``--format`` name.
         default_reader: ``--format`` name used when none is given.
@@ -62,7 +62,7 @@ class ProblemType:
 
     name: str
     description: str
-    problem: type[ProblemMaxCut]
+    problem_base: type[ProblemMaxCut]
     solver_base: type[MaxCutSolver]
     readers: dict[str, type[FromFile]]
     default_reader: str
@@ -75,7 +75,7 @@ PROBLEM_TYPES: dict[str, ProblemType] = {
     "maxcut": ProblemType(
         name="maxcut",
         description="Biqbin Maxcut solver",
-        problem=ProblemMaxCut,
+        problem_base=ProblemMaxCut,
         solver_base=MaxCutSolver,
         readers={
             "json": MaxCutFromJson,
@@ -89,7 +89,7 @@ PROBLEM_TYPES: dict[str, ProblemType] = {
     "qubo": ProblemType(
         name="qubo",
         description="Biqbin QUBO solver",
-        problem=ProblemQubo,
+        problem_base=ProblemQubo,
         solver_base=QUBOSolver,
         readers={
             "json": QuboFromJson,
@@ -104,7 +104,7 @@ PROBLEM_TYPES: dict[str, ProblemType] = {
     "bqp": ProblemType(
         name="bqp",
         description="Biqbin BQP solver",
-        problem=ProblemBQP,
+        problem_base=ProblemBQP,
         solver_base=BQPSolver,
         readers={
             "json": BQPFromJson,
@@ -123,14 +123,6 @@ PROBLEM_TYPES: dict[str, ProblemType] = {
 # the QUBO and BQP classes subclass the Max-Cut ones.
 _SOLVER_FAMILIES = (QUBOSolver, BQPSolver, MaxCutSolver)
 _PROBLEM_FAMILIES = (ProblemQubo, ProblemBQP, ProblemMaxCut)
-
-# The options that every run needs, by the stage that registers them.
-_BASE_OPTIONS = {
-    "reader": ("problem_instance",),
-    "problem": ("optimize",),
-    "solver": ("params", "time", "solution", "collect_root_data"),
-    "writer": ("output", "overwrite"),
-}
 
 _EPILOG = (
     "reader (--format) -> problem -> solver (--solver) -> solution -> writer (--writer)\n"
@@ -219,10 +211,11 @@ def _resolve(problem_type: ProblemType, option: str, value: str) -> type:
         raise ValueError(f"'{value}' is not a {base.__name__} subclass")
     if option == "format":
         problem_class = component.problem_class
-        if _family(problem_class, _PROBLEM_FAMILIES) is not problem_type.problem:
+        problem_base = problem_type.problem_base
+        if _family(problem_class, _PROBLEM_FAMILIES) is not problem_base:
             raise ValueError(
                 f"reader {component.__name__} does not fit problem {problem_type.name!r}: its "
-                f"problem_class is {problem_class.__name__}, expected {problem_type.problem.__name__}"
+                f"problem_class is {problem_class.__name__}, expected {problem_base.__name__}"
             )
     elif option == "solver":
         _check_solver(problem_type, component)
@@ -276,7 +269,7 @@ class Pipeline:
                 print(message, traceback.format_exc(), sep="\n", file=sys.stderr, flush=True)
                 # MPI_Abort can end the job before mpiexec has forwarded the message.
                 time.sleep(0.5)
-            finally:
+            finally:  # abort even if printing fails
                 abort_mpi(10)
             raise
         result = solver.solve()
@@ -312,7 +305,8 @@ def _format_help(problem_type: ProblemType | None) -> str:
 def _add_selectors(parser, problem_type: ProblemType | None, *, general: bool) -> None:
     """Add the options that select the components.
 
-    ``problem_type`` is ``None`` while it is unknown; ``general`` adds ``--problem``.
+    ``problem_type`` is ``None`` while it is unknown. ``general`` means ``python -m biqbin``,
+    which also has ``--problem``.
     """
     if general:
         parser.add_argument(
@@ -351,7 +345,7 @@ def _add_pipeline_options(parser, problem_type: ProblemType | None, *, general: 
 
 
 def _add_no_options(parser: ArgumentParser, group) -> None:
-    """Add ``--no-<name>`` for each visible flag of an argument group of ``parser``."""
+    """Add ``--no-<name>`` for each visible ``store_true`` option of an argument group."""
     for action in tuple(group._group_actions):
         name = next((s[2:] for s in action.option_strings if s.startswith("--")), None)
         if (
@@ -394,53 +388,33 @@ def _read_config(parser: ArgumentParser, path: str | None) -> tuple[dict, dict[s
     return config, selectors
 
 
-def _select_problem(
-    selector: ArgumentParser,
-    selected: Namespace,
-    config_selectors: dict[str, str],
-    argv: Sequence[str] | None,
-    description: str | None,
-) -> ProblemType:
-    """The problem type of the general command; without one, print the help or an error.
-
-    Fills ``selected.problem`` from the config file if the command line does not give it.
-    """
-    if selected.problem is None:
-        selected.problem = config_selectors.get("problem")
-    if selected.problem is None:
-        parser = ArgumentParser(
-            prog=selector.prog,
-            usage=selector.usage,
-            description=description or "Biqbin solver pipeline",
-        )
-        _add_pipeline_options(parser, None, general=True)
-        parser.parse_known_args(argv)  # exits if -h is given
-        parser.error("the following arguments are required: --problem")
-    try:
-        return _problem_type(selected.problem)
-    except ValueError as error:  # argparse has already checked a --problem value
-        _config_error(selector, selected.config, f"[pipeline] problem: {error}")
+def _exit_without_problem(
+    prog: str, usage: str, description: str | None, argv: Sequence[str] | None
+) -> NoReturn:
+    """Print the help if ``argv`` asks for it, else report the missing ``--problem``."""
+    parser = ArgumentParser(
+        prog=prog, usage=usage, description=description or "Biqbin solver pipeline"
+    )
+    _add_pipeline_options(parser, None, general=True)
+    parser.parse_known_args(argv)  # exits if -h is given
+    parser.error("the following arguments are required: --problem")
 
 
 def _select_components(
-    selector: ArgumentParser,
-    selected: Namespace,
+    parser: ArgumentParser,
     problem_type: ProblemType,
-    defaults: dict[str, str],
-    config_selectors: dict[str, str],
+    selected: dict[str, str | None],
+    from_file: Set[str],
 ) -> dict[str, type]:
-    """The class of each stage; fills the selectors that the command line does not give."""
+    """The class of each stage; ``from_file`` names the options that the config file selected."""
     classes = {}
     for option in ("format", "solver", "writer"):
-        source = f"argument --{option}"
-        if getattr(selected, option) is None:
-            setattr(selected, option, defaults[option])
-            if option in config_selectors:
-                source = f"config file '{selected.config}': [pipeline] {option}"
         try:
-            classes[option] = _resolve(problem_type, option, getattr(selected, option))
+            classes[option] = _resolve(problem_type, option, selected[option])
         except ValueError as error:
-            selector.error(f"{source}: {error}")
+            if option in from_file:
+                _config_error(parser, selected["config"], f"[pipeline] {option}: {error}")
+            parser.error(f"argument --{option}: {error}")
     return {
         "reader": classes["format"],
         "problem": classes["format"].problem_class,
@@ -450,24 +424,38 @@ def _select_components(
     }
 
 
-def _check_args(
-    parser: ArgumentParser, args: Namespace, selected: Namespace, stages: dict[str, type]
+# The options that every run needs, by the stage that registers them.
+_BASE_OPTIONS = {
+    "reader": ("problem_instance",),
+    "problem": ("optimize",),
+    "solver": ("params", "time", "solution", "collect_root_data"),
+    "writer": ("output", "overwrite"),
+}
+
+
+def _check_base_options(parser: ArgumentParser, stage: str, component: type) -> None:
+    """Report a base option of the stage that the component did not register."""
+    # A component may also replace an option with a fixed value: parser.set_defaults(params="p").
+    registered = {action.dest for action in parser._actions} | parser._defaults.keys()
+    for dest in _BASE_OPTIONS.get(stage, ()):
+        if dest not in registered:
+            parser.error(
+                f"component {component.__name__} did not register {dest!r}; "
+                "call super().register_arguments(parser)"
+            )
+
+
+def _check_selectors(
+    parser: ArgumentParser, args: Namespace, selected: dict[str, str | None]
 ) -> None:
-    """Report a selector that both passes read differently, or a missing base option."""
-    # A selected component's own option can take a value that the first pass gave to a selector.
-    for dest, value in vars(selected).items():
+    """Report a selector that the two passes read differently."""
+    # The first pass may read --forma as --format, and a component can own an option of that name.
+    for dest, value in selected.items():
         if getattr(args, dest) != value:
             parser.error(
                 f"option --{dest} was parsed differently once all options were known; "
                 "spell it out in full"
             )
-    for stage, dests in _BASE_OPTIONS.items():
-        for dest in dests:
-            if not hasattr(args, dest):
-                parser.error(
-                    f"component {stages[stage].__name__} did not register {dest!r}; "
-                    "call super().register_arguments(parser)"
-                )
 
 
 def parse_args(
@@ -480,11 +468,11 @@ def parse_args(
 ) -> tuple[Pipeline, Namespace]:
     """Build the CLI of a problem type from its components and parse ``argv``.
 
-    It takes the same arguments as ``main``. A first pass selects the components from
-    ``--format``, ``--solver`` and ``--writer``; the second pass parses every option of the
-    selected components. Then it configures the ``biqbin`` logger from ``-v``. It makes no MPI
-    call. It reads the file given to ``--config`` and opens no other file, but a
-    ``module:Class`` value imports that module.
+    Takes the same arguments as ``main``. Parses ``argv`` twice: the first pass reads only the
+    options that select components (``--problem``, ``--format``, ``--solver``, ``--writer``,
+    ``--config``); the second reads every option of the selected components. Also sets the
+    ``biqbin`` log level from ``-v``. Makes no MPI call and opens no file except the config file;
+    a ``module:Class`` value imports that module.
 
     A value on the command line wins over the config file, which wins over the option's
     default. Every flag also gets a ``--no-<name>`` option that turns it off.
@@ -504,22 +492,32 @@ def parse_args(
     usage = f"mpirun [-n N] python3 {command} problem_instance [options]"
 
     # The first pass knows only the options that select the components and skips the rest.
-    selector = ArgumentParser(prog=prog, usage=usage, add_help=False)
-    _add_selectors(selector, problem_type, general=general)
-    selected, _ = selector.parse_known_args(argv)
-    config, config_selectors = _read_config(selector, selected.config)
+    first_pass = ArgumentParser(prog=prog, usage=usage, add_help=False)
+    _add_selectors(first_pass, problem_type, general=general)
+    namespace, _ = first_pass.parse_known_args(argv)
+    from_command_line = {dest: v for dest, v in vars(namespace).items() if v is not None}
+    config, from_config = _read_config(first_pass, namespace.config)
     if general:
-        problem_type = _select_problem(selector, selected, config_selectors, argv, description)
-    elif (other := config_selectors.pop("problem", problem)) != problem:
+        name = from_command_line.get("problem", from_config.get("problem"))
+        if name is None:
+            _exit_without_problem(prog, usage, description, argv)
+        try:
+            problem_type = _problem_type(name)
+        except ValueError as error:  # argparse has already checked a --problem value
+            _config_error(first_pass, namespace.config, f"[pipeline] problem: {error}")
+    elif (other := from_config.pop("problem", problem)) != problem:
         message = f"[pipeline] problem = {other!r}, but {prog} solves {problem!r}"
-        _config_error(selector, selected.config, message)
+        _config_error(first_pass, namespace.config, message)
     defaults = {
+        "config": None,
         "format": problem_type.default_reader,
         "solver": solver,
         "writer": problem_type.default_writer,
-        **config_selectors,
+        **from_config,
     }
-    stages = _select_components(selector, selected, problem_type, defaults, config_selectors)
+    selected = {**defaults, **from_command_line}
+    from_file = from_config.keys() - from_command_line.keys()
+    stages = _select_components(first_pass, problem_type, selected, from_file)
 
     parser = ArgumentParser(
         prog=prog,
@@ -534,16 +532,17 @@ def parse_args(
     for stage, component in stages.items():
         groups[stage] = parser.add_argument_group(f"{stage} ({component.__name__})")
         component.register_arguments(groups[stage])
+        _check_base_options(parser, stage, component)
     try:
         values = config_values(config, {name: g._group_actions for name, g in groups.items()})
     except ValueError as error:
-        _config_error(parser, selected.config, error)
+        _config_error(parser, selected["config"], error)
     # Added after the config is read, so that no-<name> is not a config key.
     for group in groups.values():
         _add_no_options(parser, group)
     # argparse keeps a value that is already in the namespace instead of the option's default.
     args = parser.parse_args(argv, namespace=Namespace(**values))
-    _check_args(parser, args, selected, stages)
+    _check_selectors(parser, args, selected)
 
     reader = stages["reader"]
     # Only the bqp script has -j; elsewhere "json" may be a component's own option.
@@ -555,6 +554,7 @@ def parse_args(
         reader = problem_type.readers["json"]
     if args.log_dir == "":
         args.log_dir = Path(args.problem_instance).stem + ".logs"
+    # The deprecated -d and -i of biqbin_heuristic.py set verbose_floor.
     args.verbose = max(args.verbose, getattr(args, "verbose_floor", 0))
     configure_logging([logging.WARNING, logging.INFO, logging.DEBUG][min(args.verbose, 2)])
     return Pipeline(problem_type, reader, stages["solver"], stages["writer"]), args

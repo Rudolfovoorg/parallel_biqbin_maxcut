@@ -45,7 +45,8 @@ class SolutionMaxCut(PrettyPrint):
             args: Parsed command-line arguments.
             result: Raw result dict returned by the solver on rank 0.
             problem: Problem that was solved.
-            **kwargs: Extra keyword arguments forwarded to the constructor.
+            **kwargs: Constructor arguments that a subclass adds. An override passes them to
+                ``super().from_args``.
 
         Returns:
             The solution instance.

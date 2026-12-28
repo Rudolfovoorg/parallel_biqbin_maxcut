@@ -1,7 +1,7 @@
 """TOML config file for the command line (standard library only).
 
-A config file has one table per pipeline stage. Its keys are the long option names of that stage
-without ``--``.
+A config file has a ``[pipeline]`` table and one table per stage. The keys of a table are the long
+option names without ``--``.
 """
 
 import argparse
@@ -70,21 +70,25 @@ def _convert(action: Action, value: Any, label: str) -> Any:
         raise ValueError(f"{label} cannot be set in a config file")
 
     is_bool = isinstance(value, bool)
-    if isinstance(action, BooleanOptionalAction):
+    is_on_off = isinstance(action, BooleanOptionalAction)
+    is_flag = action.nargs == 0 and (is_on_off or action.const is not None)
+    is_counter = action.nargs == 0 and not is_flag
+
+    if is_flag:
         if not is_bool:
             raise must_be("true or false")
-        return value
-    if action.nargs == 0 and action.const is not None:
-        if not is_bool:
-            raise must_be("true or false")
+        if is_on_off or action.const is True:
+            return value
         return action.const if value else SUPPRESS
-    if action.nargs == 0:
+    if is_counter:
         if is_bool or not isinstance(value, int) or value < 0:
-            raise must_be("an integer from 0")
+            raise must_be("an integer, 0 or more")
         return value
-    if action.nargs == "?" and value is True:
-        return action.const
-    if is_bool or not isinstance(value, (str, int, float)):
+    if action.nargs == "?" and value is True:  # the option without its value, such as --log-dir
+        if not isinstance(action.const, str):
+            return action.const
+        value = action.const  # argparse converts a string const like a given value
+    elif is_bool or not isinstance(value, (str, int, float)):
         raise must_be("a string or a number")
 
     result = str(value)

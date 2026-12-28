@@ -1,4 +1,4 @@
-"""Exercise output naming through real MPI CLI runs and real JSON writers."""
+"""Real MPI runs of the command line: output file naming and a run described in a config file."""
 
 import json
 import os
@@ -67,6 +67,11 @@ def test_cli_overwrite_and_numbered_output(tmp_path, script, instance, section):
     assert sorted(p.name for p in tmp_path.glob("*.json")) == ["result.json", "result_1.json"]
 
 
+def root_heuristic_calls(data):
+    """The number that TestTrackerSolver adds to the output file."""
+    return data["meta_data"]["custom_solver_tests"]["root_heuristic_calls"]
+
+
 def test_run_described_in_config_file(tmp_path):
     instance = "tests/custom_solvers_results/small_example_qubo.json"
     output = tmp_path / "result.json"
@@ -121,8 +126,4 @@ overwrite = true
         expected = json.load(f)
     assert {"qubo", "maxcut", "meta_data"} <= saved.keys()
     assert saved["qubo"]["computed_val"] == expected["qubo"]["computed_val"]
-    calls, expected_calls = (
-        data["meta_data"]["custom_solver_tests"]["root_heuristic_calls"]
-        for data in (saved, expected)
-    )
-    assert calls == expected_calls
+    assert root_heuristic_calls(saved) == root_heuristic_calls(expected)

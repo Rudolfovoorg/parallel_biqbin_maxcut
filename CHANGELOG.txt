@@ -138,10 +138,10 @@
   doc/CONFIGURATION.md. The command line wins over the file, and the file wins
   over the defaults. --no-optimize, --no-overwrite and --no-collect-root-data
   turn off a flag that the file sets.
-- An error during setup (log directory, instance file, -s file or solver
-  construction) on any rank now prints the rank and the error and aborts the MPI
-  job with code 10. Before, it could leave the job hanging. Bad content in the
-  -s file is reported with the file's path.
+- An error during setup (instance file, -s file or solver construction) on any
+  rank now prints the rank and the error and aborts the MPI job with code 10.
+  Before, it could leave the job hanging. Bad content in the -s file is reported
+  with the file's path.
 - The CLI scripts now share biqbin/pipeline.py, and --help groups the options by
   component. The existing options are unchanged, except that -o "" now means the
   default output path. biqbin_bqp.py no longer logs a separate "Initial

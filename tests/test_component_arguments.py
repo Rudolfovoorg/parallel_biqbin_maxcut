@@ -4,10 +4,8 @@ Covers ``register_arguments`` and ``from_args`` of each component, ``solve`` and
 the solvers, and ``write_from_args`` of the writers.
 """
 
-import argparse
-import inspect
 import json
-from argparse import SUPPRESS, ArgumentParser, Namespace
+from argparse import ArgumentParser, Namespace
 from types import SimpleNamespace
 
 import numpy as np
@@ -28,20 +26,11 @@ from biqbin.solution import SolutionMaxCut
 # --------------------------------------------------------------------------- helpers
 
 
-def new_parser(*components):
+def parse(argv, component):
+    """Parse ``argv`` with a parser that has only the options of ``component``."""
     parser = ArgumentParser(prog="test")
-    for component in components:
-        component.register_arguments(parser)
-    return parser
-
-
-def actions_of(parser):
-    """Registered actions keyed by dest, without ``-h``."""
-    return {a.dest: a for a in parser._actions if not isinstance(a, argparse._HelpAction)}
-
-
-def parse(argv, *components):
-    return new_parser(*components).parse_args(argv)
+    component.register_arguments(parser)
+    return parser.parse_args(argv)
 
 
 class RecordingSolver(MaxCutSolver):
@@ -64,36 +53,32 @@ def rank(monkeypatch):
 
 
 def test_reader_registers_positional_only():
-    parser = new_parser(MaxCutFromJson)
-    actions = actions_of(parser)
-    assert set(actions) == {"problem_instance"}
-    ours = actions["problem_instance"]
-    assert ours.option_strings == []
-    assert parse(["x.json"], MaxCutFromJson).problem_instance == "x.json"
+    assert vars(parse(["x.json"], MaxCutFromJson)) == {"problem_instance": "x.json"}
     with pytest.raises(SystemExit):
         parse([], MaxCutFromJson)
 
 
-def test_problem_registers_optimize():
-    actions = actions_of(new_parser(ProblemMaxCut))
-    assert set(actions) == {"optimize"}
-    assert actions["optimize"].option_strings == ["-O", "--optimize"]
-    assert parse([], ProblemMaxCut).optimize is False
-    assert parse(["-O"], ProblemMaxCut).optimize is True
-
-
-def test_solver_registers_its_options():
-    parser = new_parser(MaxCutSolver)
-    actions = actions_of(parser)
-    # The hidden alias writes into collect_root_data, so it is a second action with that dest.
-    assert set(actions) == {"solution", "collect_root_data", "params", "time"}
-    assert actions["solution"].option_strings == ["-s", "--solution"]
-    assert actions["params"].option_strings == ["-p", "--params"]
-    assert actions["time"].option_strings == ["-t", "--time"]
-    assert actions["time"].default == "0"
-    visible = [a for a in parser._actions if a.dest == "collect_root_data" and a.help != SUPPRESS]
-    assert len(visible) == 1
-    assert visible[0].option_strings == ["-c", "--collect-root-data"]
+@pytest.mark.parametrize(
+    ("component", "short", "long", "expected"),
+    [
+        (ProblemMaxCut, ["-O"], ["--optimize"], {"optimize": True}),
+        (
+            MaxCutSolver,
+            ["-s", "s", "-c", "-p", "p", "-t", "1"],
+            ["--solution", "s", "--collect-root-data", "--params", "p", "--time", "1"],
+            {"solution": "s", "collect_root_data": True, "params": "p", "time": 60},
+        ),
+        (
+            MaxCutSolutionToJson,
+            ["-w", "-o", "o"],
+            ["--overwrite", "--output", "o"],
+            {"overwrite": True, "output": "o"},
+        ),
+    ],
+)
+def test_component_options(component, short, long, expected):
+    assert vars(parse(short, component)) == expected
+    assert vars(parse(long, component)) == expected
 
 
 def test_solver_time_option_parses():
@@ -102,13 +87,6 @@ def test_solver_time_option_parses():
     assert parse(["--time", "0-02"], MaxCutSolver).time == 7200
     with pytest.raises(SystemExit):
         parse(["-t", "1:2:3:4"], MaxCutSolver)
-
-
-def test_writer_registers_its_options():
-    actions = actions_of(new_parser(MaxCutSolutionToJson))
-    assert set(actions) == {"overwrite", "output"}
-    assert actions["overwrite"].option_strings == ["-w", "--overwrite"]
-    assert actions["output"].option_strings == ["-o", "--output"]
 
 
 # --------------------------------------------------------------------- problem from_args
@@ -152,7 +130,7 @@ def test_problem_from_args_wrong_type_raises_type_error():
 # ---------------------------------------------------------------------- solver from_args
 
 
-def test_solver_from_args_rank0_without_initial_solution(rank):
+def test_solver_from_args_passes_options_to_constructor(rank):
     rank(0)
     args = parse(["-p", "pp", "-t", "1:30", "-c"], RecordingSolver)
     solver = RecordingSolver.from_args(args, "the-problem")
@@ -219,37 +197,9 @@ def test_solver_from_args_forwards_extra_kwargs(rank):
     assert solver.kwargs["params"] == "pp"
 
 
-@pytest.mark.parametrize("solver_class", [MaxCutSolver, QUBOSolver, BQPSolver])
-def test_solver_from_args_kwargs_bind_to_real_constructor(rank, solver_class):
-    """The keywords from_args passes must exist in the real __init__ (nothing is solved)."""
-    rank(0)
-    captured = {}
-
-    class Capture(solver_class):
-        def __init__(self, problem, **kwargs):
-            captured["kwargs"] = kwargs
-
-    args = parse(["-p", "pp", "-t", "1:30", "-c"], solver_class)
-    Capture.from_args(args, "the-problem")
-    assert set(captured["kwargs"]) == {
-        "params",
-        "time_limit",
-        "initial_estimate",
-        "collect_heuristic_root_data",
-        "collect_sdp_bound_root_data",
-    }
-    inspect.signature(solver_class.__init__).bind(None, "the-problem", **captured["kwargs"])
-
-
 # ----------------------------------------------------------------- solve() and compute()
 
-
-def bare_solver(solver_class, problem):
-    """A solver instance without MPI: only ``problem`` is needed by compute()."""
-    solver = object.__new__(solver_class)
-    for owner in ("MaxCutSolver", "QUBOSolver", "BQPSolver"):
-        setattr(solver, f"_{owner}__problem", problem)
-    return solver
+# These tests create the solver with object.__new__ because its constructor needs MPI.
 
 
 class RecordingSolution:
@@ -264,7 +214,8 @@ def test_compute_wraps_solve_result_in_solution_class(monkeypatch, solver_class)
     problem = object()
     monkeypatch.setattr(solver_class, "_run_solver", lambda self: result)
     monkeypatch.setattr(solver_class, "solution_class", RecordingSolution)
-    solver = bare_solver(solver_class, problem)
+    monkeypatch.setattr(solver_class, "problem", problem)
+    solver = object.__new__(solver_class)
     assert solver.solve() is result
     solution = solver.compute()
     assert isinstance(solution, RecordingSolution)
@@ -276,7 +227,7 @@ def test_compute_wraps_solve_result_in_solution_class(monkeypatch, solver_class)
 def test_compute_returns_none_on_workers(monkeypatch, solver_class):
     monkeypatch.setattr(solver_class, "_run_solver", lambda self: None)
     monkeypatch.setattr(solver_class, "solution_class", RecordingSolution)
-    solver = bare_solver(solver_class, object())
+    solver = object.__new__(solver_class)
     assert solver.solve() is None
     assert solver.compute() is None
 

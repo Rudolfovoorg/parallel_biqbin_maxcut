@@ -36,6 +36,7 @@ class MaxCutSolver(PrettyPrint):
 
     solver_name: ClassVar[str] = f"PyBiqBin-MaxCut {__version__}"
     solution_class: ClassVar[type[SolutionMaxCut]] = SolutionMaxCut
+    """Class that wraps the raw result, in ``compute`` and on the command line."""
 
     # Biqbin solution has 1 element less than the problem size, the last elemenent is assumed to be 0
     _MC_OFFSET: ClassVar[int] = 1
@@ -133,6 +134,9 @@ class MaxCutSolver(PrettyPrint):
     def register_arguments(cls, parser: ArgumentParser) -> None:
         """Add the command-line options owned by the solver.
 
+        To add your own options, override this and call ``super().register_arguments(parser)``
+        first.
+
         Args:
             parser: Parser or argument group to add the options to.
         """
@@ -176,7 +180,8 @@ class MaxCutSolver(PrettyPrint):
         Args:
             args: Parsed command-line arguments.
             problem: Problem to solve.
-            **kwargs: Extra keyword arguments forwarded to the constructor.
+            **kwargs: Constructor arguments that a subclass adds. An override passes them to
+                ``super().from_args``.
 
         Returns:
             The solver instance.
@@ -208,6 +213,8 @@ class MaxCutSolver(PrettyPrint):
 
     def solve(self) -> dict | None:
         """Run the solver collectively on every MPI rank.
+
+        The command line calls this method, not ``compute``, and builds ``solution_class`` itself.
 
         Returns:
             dict | None: The raw result dict on MPI rank 0, ``None`` on workers.

@@ -69,7 +69,8 @@ class QuboDwaveSampler(QUBOSolver):
         Args:
             args: Parsed command-line arguments.
             problem: Problem to solve.
-            **kwargs: Extra keyword arguments forwarded to the constructor.
+            **kwargs: Constructor arguments that a subclass adds. An override passes them to
+                ``super().from_args``.
 
         Returns:
             The solver instance.

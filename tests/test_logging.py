@@ -139,9 +139,9 @@ def test_heuristic_logging_does_not_run_extra_computation(monkeypatch, level):
     ],
 )
 def test_cli_log_directory(flags, expected):
-    args = pipeline.parse_args(
+    _, args = pipeline.parse_args(
         ["inputs/example.json", *flags], prog="biqbin_maxcut.py", problem="maxcut"
-    )[1]
+    )
     assert args.log_dir == expected
     assert not any(isinstance(h, logging.FileHandler) for h in biqbin.logger.handlers)
 

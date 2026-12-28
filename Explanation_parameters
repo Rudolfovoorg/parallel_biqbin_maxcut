@@ -39,6 +39,7 @@ use_diff:  if set to 1 cutting planes will only be added to SDP bound computatio
 
 time limit = maximum number of seconds allowed for the algorithm to run. If 0, biqbin stops
              when optimum solution is found. 
+             Only biqbin_executable uses it. For the Python programs, use -t.
 
 branchingStrategy = select branching strategy:
                     LEAST_FRACTIONAL  0

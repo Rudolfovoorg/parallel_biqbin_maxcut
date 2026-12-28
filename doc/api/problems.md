@@ -12,6 +12,8 @@ See [input coefficient requirements](../PROBLEM_INSTANCE_FORMATS.md) for example
 ::: biqbin.ProblemMaxCut
     options:
       members:
+        - register_arguments
+        - from_args
         - maxcut_adjacency_matrix
 
 ::: biqbin.ProblemQubo

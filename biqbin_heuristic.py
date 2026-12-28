@@ -69,15 +69,14 @@ class QuboDwaveSampler(QUBOSolver):
         Args:
             args: Parsed command-line arguments.
             problem: Problem to solve.
-            **kwargs: Constructor arguments that a subclass adds. An override passes them to
-                ``super().from_args``.
+            **kwargs: Constructor arguments that a subclass adds, or its own ``sampler`` and
+                ``num_reads``. An override passes them to ``super().from_args``.
 
         Returns:
             The solver instance.
         """
-        return super().from_args(
-            args, problem, sampler=SimulatedAnnealingSampler(), num_reads=10, **kwargs
-        )
+        kwargs = {"sampler": SimulatedAnnealingSampler(), "num_reads": 10, **kwargs}
+        return super().from_args(args, problem, **kwargs)
 
     def heuristic(self, L: np.ndarray, **kwargs) -> npt.ArrayLike:
         """Heuristc with D-Waves simulated annealing sampler

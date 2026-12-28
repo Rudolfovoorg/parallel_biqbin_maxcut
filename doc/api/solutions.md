@@ -18,6 +18,8 @@ transformation constants likewise remain in internal units.
 ::: biqbin.SolutionMaxCut
     options:
       members:
+        - register_arguments
+        - from_args
         - solution
         - problem
         - meta_data

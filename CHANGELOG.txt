@@ -145,7 +145,8 @@
 - The CLI scripts now share biqbin/pipeline.py, and --help groups the options by
   component. The existing options are unchanged, except that -o "" now means the
   default output path. biqbin_bqp.py no longer logs a separate "Initial
-  solution:" line at INFO.
+  solution:" line at INFO. from biqbin_bqp import BQPSolver no longer works;
+  import it from biqbin.
 - Readers, problems, solvers, solutions and writers now declare their
   command-line options with register_arguments and read them in from_args, so a
   custom class can add its own. register_solver and main in biqbin.pipeline give
@@ -153,7 +154,8 @@
   and writers, can now be imported from biqbin.
 - Added MaxCutSolver.solve(), which returns the raw result dict, and
   solution_class, the class of the object that compute() returns. compute()
-  returns the same objects as before.
+  returns the same objects as before, but it now calls solve(). If your subclass
+  has its own solve() that calls compute(), rename it.
 - Removed biqbin.argparsers. Use main or parse_args from biqbin.pipeline for a
   whole CLI, register_arguments for your own options, and
   biqbin.arguments.parse_time_limit for time limits. parse_args returns the

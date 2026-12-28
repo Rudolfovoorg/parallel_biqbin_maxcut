@@ -106,14 +106,22 @@ The module must be importable on every MPI rank. `python -m biqbin` searches the
 directory. A script such as `biqbin_qubo.py` searches its own directory.
 
 A class that cannot be imported, or that does not fit the problem type, is reported as a
-command-line error before MPI starts.
+command-line error before MPI starts. A writer that subclasses `ToFile` directly is not checked
+against the problem type, so make sure that it fits.
 
 ### What the command line expects
 
 - **Solver:** subclass `MaxCutSolver` for `--problem maxcut`, `QUBOSolver` for `qubo` or `BQPSolver`
-  for `bqp`. The command line calls `solve()`, not `compute()`, so an overridden `compute()` does
-  not run. To use your own result class, set
-  [`solution_class`](api/solvers.md#biqbin.MaxCutSolver.solution_class) on the solver.
+  for `bqp`.
+
+    The constructor must accept the problem and the keywords `params`, `time_limit`,
+    `initial_estimate`, `collect_heuristic_root_data` and `collect_sdp_bound_root_data`. If it needs
+    other arguments, override [`from_args`](#adding-your-own-options).
+
+    The command line calls `solve()`, not `compute()`, so an overridden `compute()` does not run. To
+    use your own result class, set
+    [`solution_class`](api/solvers.md#biqbin.MaxCutSolver.solution_class) on the solver.
+
 - **Reader:** subclass [`biqbin.FromFile`](api/components.md#biqbin.FromFile) or one of the readers
   in `biqbin`. Set `problem_class` to the class that `read()` returns, and pass
   `self.optimize_input` on to the problem that `read()` builds. Otherwise `-O` has no effect.
@@ -183,7 +191,8 @@ The command line is built from the selected classes through two class methods. O
 only if your class needs its own options, and call `super()` in both:
 
 - `register_arguments` adds the options of the class to the command line. `super()` adds the
-  standard ones.
+  standard ones. Its `parser` is an argument group, so use only `add_argument`,
+  `add_mutually_exclusive_group` and `set_defaults`.
 - `from_args` builds the object from the parsed options. In a reader, solver, solution or writer,
   pass your own constructor arguments to `super()` as keywords.
 

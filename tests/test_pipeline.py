@@ -25,6 +25,7 @@ from biqbin.data_parsers import (
     QuboFromJson,
     QuboFromMatrixMarket,
     QuboFromQPLIB,
+    QuboSolutionToJson,
 )
 from biqbin.pipeline import PROBLEM_TYPES, Pipeline, parse_args, register_solver
 from biqbin.solution import SolutionMaxCut
@@ -272,6 +273,21 @@ def test_format_abbreviation_selects_reader():
     assert args.format == "qplib"
 
 
+class OwnReader(QuboFromJson):
+    pass
+
+
+class OwnWriter(QuboSolutionToJson):
+    pass
+
+
+def test_custom_reader_and_writer():
+    argv = ["--format", f"{__name__}:OwnReader", "--writer", f"{__name__}:OwnWriter"]
+    pipeline, _ = pipeline_parse("qubo", ["x.json", *argv])
+    assert pipeline.reader is OwnReader
+    assert pipeline.writer is OwnWriter
+
+
 @pytest.mark.parametrize(
     ("problem", "option", "value", "messages"),
     [
@@ -290,8 +306,16 @@ def test_format_abbreviation_selects_reader():
         ("qubo", "--solver", "biqbin:BQPSolver", ["it belongs to BQPSolver, not QUBOSolver"]),
         ("maxcut", "--format", "biqbin:QuboFromJson", ["ProblemQubo"]),
         ("qubo", "--writer", "biqbin:QUBOSolver", ["ToFile"]),
+        (
+            "maxcut",
+            "--writer",
+            f"{__name__}:OwnWriter",
+            ["writer OwnWriter does not fit problem 'maxcut'", "'qubo'"],
+        ),
+        ("qubo", "--writer", "biqbin:ToFile", ["ToFile is abstract", "write"]),
     ],
-    ids=["unknown-name", "import-error", "solver-family", "reader-family", "wrong-base"],
+    ids=["unknown-name", "import-error", "solver-family", "reader-family", "wrong-base"]
+    + ["writer-family", "abstract"],
 )
 def test_wrong_component_is_an_argparse_error(capsys, problem, option, value, messages):
     with pytest.raises(SystemExit) as exit_info:
@@ -413,6 +437,25 @@ def test_script_solver_that_changes_a_default(qubo_solvers):
     assert args.params == "my_params"
 
 
+def test_subclass_changes_the_dwave_sampler(monkeypatch):
+    pytest.importorskip("dwave.samplers")
+    from biqbin_heuristic import QuboDwaveSampler
+
+    class OwnSampler(QuboDwaveSampler):
+        def __init__(self, problem, **kwargs):
+            self.kwargs = kwargs
+
+        @classmethod
+        def from_args(cls, args, problem):
+            return super().from_args(args, problem, sampler="mine", num_reads=50)
+
+    monkeypatch.setattr("biqbin.biqbin_base.get_rank", lambda: 0)
+    args = Namespace(params="params", time=0, solution=None, collect_root_data=False)
+    solver = OwnSampler.from_args(args, "the-problem")
+    assert solver.kwargs["sampler"] == "mine"
+    assert solver.kwargs["num_reads"] == 50
+
+
 # -------------------------------------------------------------------------- general command
 
 
@@ -528,6 +571,30 @@ def test_selector_on_command_line_beats_config(tmp_path):
     assert args.format == "mm"
 
 
+def test_problem_on_command_line_beats_config(tmp_path):
+    config = tmp_path / "run.toml"
+    config.write_text('[pipeline]\nproblem = "qubo"\n')
+    pipeline, args = general_parse(["x.data", "--config", str(config), "--problem", "bqp"])
+    assert pipeline.reader is BQPFromBQPFile
+    assert args.problem == "bqp"
+
+
+@pytest.mark.parametrize(
+    ("name", "reader"),
+    [("QPLIB", QuboFromQPLIB), (f"{__name__}:OwnReader", OwnReader)],
+    ids=["registered-name", "custom-class"],
+)
+def test_config_selects_reader_writer_and_log_dir(tmp_path, name, reader):
+    config = tmp_path / "run.toml"
+    config.write_text(
+        f'[pipeline]\nformat = "{name}"\nwriter = "{__name__}:OwnWriter"\nlog_dir = "logs"\n'
+    )
+    pipeline, args = pipeline_parse("qubo", ["x.qplib", "--config", str(config)])
+    assert pipeline.reader is reader
+    assert pipeline.writer is OwnWriter
+    assert args.log_dir == "logs"
+
+
 @pytest.mark.parametrize(
     ("content", "messages"),
     [
@@ -536,8 +603,18 @@ def test_selector_on_command_line_beats_config(tmp_path):
         ('[problem]\noptimize = "yes"', ["[problem] optimize must be true or false"]),
         ('[solver]\ntime = "1:2:3:4"', ["[solver] time: Invalid time format: 1:2:3:4"]),
         ('[pipeline]\nproblem = "bqp"', ["[pipeline] problem = 'bqp'", "'qubo'"]),
+        (
+            "[writer]\nouput = 'x'",
+            ["unknown key 'ouput' in [writer]; valid: output, overwrite"],
+        ),
+        (
+            '[pipeline]\nsolver = "tests.biqbin_custom_solvers:TestTrackerSolver"\n'
+            "[solver]\ntest-case = 99",
+            ["[solver] test-case: 99 is not one of (0, 1,"],
+        ),
     ],
-    ids=["unknown-table", "wrong-section", "not-a-boolean", "bad-value", "other-problem"],
+    ids=["unknown-table", "wrong-section", "not-a-boolean", "bad-value", "other-problem"]
+    + ["unknown-key", "not-a-choice"],
 )
 def test_config_mistake_is_an_argparse_error(capsys, tmp_path, content, messages):
     config = tmp_path / "run.toml"
@@ -549,6 +626,16 @@ def test_config_mistake_is_an_argparse_error(capsys, tmp_path, content, messages
     assert found
     for text in messages:
         assert text in message
+
+
+def test_missing_config_file_is_an_argparse_error(capsys, tmp_path):
+    config = tmp_path / "missing.toml"
+    with pytest.raises(SystemExit) as exit_info:
+        pipeline_parse("qubo", ["x.json", "--config", str(config)])
+    assert exit_info.value.code == 2
+    err = capsys.readouterr().err
+    assert f"config file '{config}'" in err
+    assert "No such file" in err
 
 
 # ----------------------------------------------------------------------------- Pipeline.run
@@ -637,6 +724,16 @@ def test_run_calls_stages_in_order(monkeypatch, run_calls, rank, result, expecte
     args = Namespace(log_dir=None, verbose=0)
     assert recording_pipeline(run_calls, result).run(args) == 0
     assert run_calls == expected
+
+
+def test_run_passes_log_dir_and_rank_to_rank_logging(monkeypatch, run_calls):
+    monkeypatch.setattr("biqbin.pipeline.get_rank", lambda: 2)
+    monkeypatch.setattr(
+        "biqbin.pipeline.configure_rank_logging",
+        lambda directory, rank: run_calls.append((directory, rank)),
+    )
+    recording_pipeline(run_calls, None).run(Namespace(log_dir="logs", verbose=0))
+    assert ("logs", 2) in run_calls
 
 
 def test_run_without_result_on_rank0_raises(monkeypatch, run_calls):

@@ -63,6 +63,11 @@ for usage details.
 
 ::: biqbin.pipeline.parse_args
 
+::: biqbin.pipeline.Pipeline
+    options:
+      members:
+        - run
+
 ::: biqbin.pipeline.register_solver
 
 ## BQP imports

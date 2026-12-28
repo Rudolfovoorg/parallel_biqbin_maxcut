@@ -7,6 +7,7 @@ for the same options.
 """
 
 import importlib
+import inspect
 import logging
 import sys
 import time
@@ -209,6 +210,9 @@ def _resolve(problem_type: ProblemType, option: str, value: str) -> type:
 
     if not (isinstance(component, type) and issubclass(component, base)):
         raise ValueError(f"'{value}' is not a {base.__name__} subclass")
+    if inspect.isabstract(component):
+        missing = ", ".join(sorted(component.__abstractmethods__))
+        raise ValueError(f"{component.__name__} is abstract, it does not implement: {missing}")
     if option == "format":
         problem_class = component.problem_class
         problem_base = problem_type.problem_base
@@ -219,6 +223,18 @@ def _resolve(problem_type: ProblemType, option: str, value: str) -> type:
             )
     elif option == "solver":
         _check_solver(problem_type, component)
+    else:
+        # A writer that subclasses no registered writer cannot be checked.
+        fits = [
+            other.name
+            for other in PROBLEM_TYPES.values()
+            if issubclass(component, tuple(other.writers.values()))
+        ]
+        if fits and problem_type.name not in fits:
+            raise ValueError(
+                f"writer {component.__name__} does not fit problem {problem_type.name!r}: "
+                f"it belongs to problem {fits[0]!r}"
+            )
     return component
 
 

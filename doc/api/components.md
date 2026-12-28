@@ -20,5 +20,6 @@ The [input format guide](../PROBLEM_INSTANCE_FORMATS.md) lists the built-in read
         - cli_write_options
         - register_arguments
         - from_args
+        - write_from_args
         - write
         - open_output

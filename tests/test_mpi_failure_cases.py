@@ -245,6 +245,14 @@ def test_parameter_values_and_time_limit_reach_the_solver(tmp_path):
     assert len(marker_files(log_dir, "BIQBIN_TEST_PARAMETER_VALUES_PASSED")) == 3, diagnostics
 
 
+def test_all_ranks_use_the_parameters_of_rank0(tmp_path):
+    """Different root or use_diff values would make the collective MPI calls differ."""
+    cp, log_dir = run_case("parameter_values_differ", tmp_path, timeout=30)
+    diagnostics = f"returncode: {cp.returncode}\nstdout:\n{cp.stdout}\nstderr:\n{cp.stderr}"
+    assert cp.returncode == 0, diagnostics
+    assert len(marker_files(log_dir, "BIQBIN_TEST_PARAMETER_VALUES_PASSED")) == 3, diagnostics
+
+
 def test_cli_setup_error_on_rank0_ends_the_job(tmp_path):
     missing = tmp_path / "missing.json"
     output = tmp_path / "result.json"

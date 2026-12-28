@@ -598,7 +598,10 @@ def run_parameter_values_case(case: str, log_dir: Path) -> None:
             self.set_sdp_primal_solution(np.eye(P.n, dtype=np.float64))
             return 1.0e9  # never prunes the root node
 
-    result = SlowRootSolver(make_problem(), params={"root": 1}, time_limit=1).solve()
+    params = {"root": 1}
+    if case == "parameter_values_differ" and get_rank() != 0:
+        params = {"root": 0, "use_diff": 0}
+    result = SlowRootSolver(make_problem(), params=params, time_limit=1).solve()
     if get_rank() == 0:
         assert result["meta_data"]["eval_bab_nodes"] == 1
         assert result["meta_data"]["time_limit_reached"]
@@ -620,7 +623,7 @@ def main() -> int:
     if args.case == "callback_ownership":
         run_callback_ownership_case(args.case, log_dir)
         return 0
-    if args.case == "parameter_values":
+    if args.case.startswith("parameter_values"):
         run_parameter_values_case(args.case, log_dir)
         return 0
     if args.case.startswith("params_"):

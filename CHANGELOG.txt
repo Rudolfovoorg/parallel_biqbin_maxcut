@@ -198,7 +198,7 @@
   automatic params.toml.
 - adjust_TriIneq, include_Pent, include_Hepta, root and use_diff can be true or
   false in [solver.parameters], and True or False in a mapping for the Python API.
-  1 and 0 still work. The Python programs now report any other value as an error,
+  1 and 0 also work. The Python programs now report any other value as an error,
   also in the parameter file.
 - If max_outer_iter and extra_iter are both 0, the bounding loop now stops after
   one iteration, also in biqbin_executable. Before, it ran up to triag_iter +

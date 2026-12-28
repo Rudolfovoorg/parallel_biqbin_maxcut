@@ -85,7 +85,9 @@ for [custom components](#custom-components).
 - **Relative paths** start at the current directory, not at the directory of the config file.
 - **Shared file system:** every MPI rank reads the file, so all of them must be able to open it. If
   a rank does not find `params.toml`, it takes the solver parameters and the time limit from rank 0,
-  but its other options, such as `solver`, have their defaults.
+  but its other options, such as `solver`, have their defaults. If only some ranks can open a file
+  named with `--config`, the others print the error and the job can hang, so check that every node
+  sees the file.
 
 A mistake in the file, such as an unknown key or a wrong value, is reported with the file, the
 table and the key before MPI starts.

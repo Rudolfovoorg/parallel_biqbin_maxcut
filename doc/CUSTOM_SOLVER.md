@@ -102,8 +102,9 @@ mpiexec -n 3 python -m biqbin --problem qubo \
 
 This example needs the `dwave-samplers` package, which `requirements-dev.txt` installs.
 
-The module must be importable on every MPI rank. `python -m biqbin` searches the current
-directory. A script such as `biqbin_qubo.py` searches its own directory.
+The module must be importable on every MPI rank. If only some ranks can import it, the others print
+the error and the job can hang, so check that every node can import the module. `python -m biqbin`
+searches the current directory. A script such as `biqbin_qubo.py` searches its own directory.
 
 A class that cannot be imported, or that does not fit the problem type, is reported as a
 command-line error before MPI starts. A writer that subclasses `ToFile` directly is not checked

@@ -118,7 +118,7 @@ against the problem type, so make sure that it fits.
     `initial_estimate`, `collect_heuristic_root_data` and `collect_sdp_bound_root_data`. If it needs
     other arguments, override [`from_args`](#adding-your-own-options).
 
-    `params` is the path of a parameter file or a mapping of parameter values, such as
+    `params` is the path of a text file or a mapping of parameter values, such as
     `{"max_bundle_iter": 20}`. Pass it on to `super().__init__()` unchanged. Setting `self.params`
     later has no effect.
 
@@ -200,8 +200,8 @@ only if your class needs its own options, and call `super()` in both:
 - `from_args` builds the object from the parsed options. In a reader, solver, solution or writer,
   pass your own constructor arguments to `super()` as keywords.
 
-Do not give an option a name that is the start of `--problem`, `--format`, `--solver`, `--writer`
-or `--config`, such as `--write`: the command line reads it as that option.
+Do not give an option a name that is the start of `--problem`, `--format`, `--solver`, `--writer`,
+`--config` or `--params`, such as `--write`: the command line reads it as that option.
 
 For example, save this solver as `my_solver.py` in the repository root:
 
@@ -260,6 +260,11 @@ if __name__ == "__main__":
 Then run
 `mpiexec -n 3 python my_solver.py --heuristic-runs 5 tests/qubos/40/kcluster40_025_10_1.json`.
 
+`main` reads [`params.toml`](CONFIGURATION.md) from the current directory. Its values win over
+defaults that your solver sets in `register_arguments`, and a key whose option your class does not
+register is an error. To turn this off, call `main(..., default_config=None)`. A default for `params`
+is used only in a run without a file.
+
 See [command-line programs](api/entrypoints.md#command-line-programs) for both functions.
 
 #### Updating a script that used `biqbin.argparsers`
@@ -270,7 +275,7 @@ your own script, use [`parse_args`](api/entrypoints.md#biqbin.pipeline.parse_arg
 
 | Before | Now |
 | --- | --- |
-| `args = ArgParserQubo().parse_args()` | `pipeline, args = parse_args(prog="my_solver.py", problem="qubo")` |
+| `args = ArgParserQubo().parse_args()` | `pipeline, args = parse_args(prog="my_solver.py", problem="qubo", default_config="params.toml")` |
 | `args.format(args.problem_instance, ...)` | `pipeline.reader(args.problem_instance, ...)` |
 | `args.collect_heur_data` | `args.collect_root_data` |
 | your own reader, added to `FORMAT_CHOICES` | `--format module:Class` on the command line |

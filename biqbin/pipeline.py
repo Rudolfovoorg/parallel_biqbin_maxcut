@@ -2,8 +2,8 @@
 
 The stages are reader (``--format``) -> problem -> solver (``--solver``) -> solution -> writer
 (``--writer``). Each component adds its own command-line options with ``register_arguments`` and
-is built from the parsed arguments with ``from_args``. ``--config`` names a TOML file with values
-for the same options.
+is built from the parsed arguments with ``from_args``. The file of a run, ``params.toml`` or the one
+that ``--config`` names, gives values for the same options.
 """
 
 import importlib
@@ -41,8 +41,7 @@ from biqbin.data_parsers import (
     QuboSolutionToJson,
     ToFile,
 )
-from biqbin.logging import configure_logging, configure_rank_logging
-from biqbin.parameters import check_parameters, load_parameters
+from biqbin.logging import configure_logging, configure_rank_logging, logger
 from biqbin.problem import ProblemBQP, ProblemMaxCut, ProblemQubo
 
 
@@ -277,6 +276,8 @@ class Pipeline:
         rank = get_rank()
         try:
             configure_rank_logging(args.log_dir, rank)
+            if rank == 0 and getattr(args, "config", None):
+                logger.info(f"using the config file '{args.config}'")
             reader = self.reader.from_args(args)
             problem = self.reader.problem_class.from_args(args, reader)
             solver = self.solver.from_args(args, problem)
@@ -336,7 +337,13 @@ def _add_selectors(parser, problem_type: ProblemType | None, *, general: bool) -
     parser.add_argument("--solver", help="solver: a registered name or module:Class")
     parser.add_argument("--writer", help="output writer: a registered name or module:Class")
     parser.add_argument(
-        "--config", metavar="FILE", help="TOML file with option values; the command line wins"
+        "--config",
+        "-p",
+        "--params",
+        metavar="FILE",
+        help="the file of the run: option values if it ends in .toml, else only solver parameters; "
+        "the command line wins; -p and --params are older names (default: the program's own file, "
+        'normally "params.toml", if it exists, else "params")',
     )
 
 
@@ -383,55 +390,6 @@ def _add_no_options(parser: ArgumentParser, group) -> None:
 
 def _config_error(parser: ArgumentParser, path: str, message: object) -> NoReturn:
     parser.error(f"config file '{path}': {message}")
-
-
-def _read_config(parser: ArgumentParser, path: str | None) -> tuple[dict, dict[str, str]]:
-    """The tables of the config file without its selectors, and the selectors."""
-    if path is None:
-        return {}, {}
-    try:
-        config = load_config(path)
-        table = config.get("pipeline", {})
-        selectors = {
-            key: table.pop(key) for key in ("problem", "format", "solver", "writer") if key in table
-        }
-        for key, value in selectors.items():
-            if not isinstance(value, str):
-                raise ValueError(f"[pipeline] {key} must be a string, got {value!r}")
-    except ValueError as error:
-        _config_error(parser, path, error)
-    if "format" in selectors:
-        selectors["format"] = _format_name(selectors["format"])
-    return config, selectors
-
-
-def _take_parameters(config: dict) -> dict[str, int | float]:
-    """Remove the ``[solver.parameters]`` table from the config and return it checked."""
-    solver = config.get("solver", {})
-    # A custom solver may have its own --parameters option; the value of that is not a table.
-    if not isinstance(solver.get("parameters"), dict):
-        return {}
-    table = solver.pop("parameters")
-    try:
-        check_parameters(table)
-    except ValueError as error:
-        raise ValueError(f"[solver.parameters]: {error}") from error
-    return table
-
-
-def _merge_parameters(
-    parser: ArgumentParser, args: Namespace, table: dict[str, int | float]
-) -> dict[str, int | float]:
-    """The parameters of ``args.params``, overwritten by the ``[solver.parameters]`` table."""
-    try:
-        merged = load_parameters(args.params)
-    except ValueError as error:
-        parser.error(str(error))
-    merged.update(table)
-    if "TriIneq" in table and merged["adjust_TriIneq"]:
-        message = "TriIneq has no effect while adjust_TriIneq is 1; set adjust_TriIneq = 0"
-        _config_error(parser, args.config, f"[solver.parameters]: {message}")
-    return merged
 
 
 def _exit_without_problem(
@@ -481,7 +439,7 @@ _BASE_OPTIONS = {
 
 def _check_base_options(parser: ArgumentParser, stage: str, component: type) -> None:
     """Report a base option of the stage that the component did not register."""
-    # A component may also replace an option with a fixed value: parser.set_defaults(params="p").
+    # A component may set a value without an option: parser.set_defaults(params="p").
     registered = {action.dest for action in parser._actions} | parser._defaults.keys()
     for dest in _BASE_OPTIONS.get(stage, ()):
         if dest not in registered:
@@ -496,11 +454,12 @@ def _check_selectors(
 ) -> None:
     """Report a selector that the two passes read differently."""
     # The first pass may read --forma as --format, and a component can own an option of that name.
+    # It also skips -wp FILE, because it does not know -w.
     for dest, value in selected.items():
         if getattr(args, dest) != value:
             parser.error(
                 f"option --{dest} was parsed differently once all options were known; "
-                "spell it out in full"
+                "give it on its own and spell it out in full"
             )
 
 
@@ -511,31 +470,32 @@ def parse_args(
     problem: str | None = None,
     solver: str = "default",
     description: str | None = None,
+    default_config: str | None = None,
 ) -> tuple[Pipeline, Namespace]:
     """Build the CLI of a problem type from its components and parse ``argv``.
 
-    Takes the same arguments as ``main``. Parses ``argv`` twice: the first pass reads only the
-    options that select components (``--problem``, ``--format``, ``--solver``, ``--writer``,
-    ``--config``); the second reads every option of the selected components. Also sets the
-    ``biqbin`` log level from ``-v``. Makes no MPI call and opens no file except the config file
-    and, if that has a ``[solver.parameters]`` table, the solver parameter file; a
-    ``module:Class`` value imports that module.
+    Takes the same arguments as ``main``, but reads ``params.toml`` only if ``default_config``
+    names it. Parses ``argv`` twice: the first pass reads only the options that select components
+    (``--problem``, ``--format``, ``--solver``, ``--writer``, ``--config``); the second reads
+    every option of the selected components. Also sets the ``biqbin`` log level from ``-v``. Makes
+    no MPI call and opens no file except a TOML file; a ``module:Class`` value imports that
+    module.
 
-    A value on the command line wins over the config file, which wins over the option's
+    A value on the command line wins over the TOML file, which wins over the option's
     default. Every on/off flag (``store_true``) that ``--help`` shows also gets a ``--no-<name>``
     option that turns it off.
 
     Returns:
         The selected pipeline and the parsed arguments. ``args.format`` is the reader name, or
-        the ``module:Class`` text of the selected reader. ``args.params`` is the path of the
-        parameter file; with a ``[solver.parameters]`` table it is a dict of all parameter values
-        instead: the table over the parameter file over the built-in defaults.
+        the ``module:Class`` text of the selected reader. ``args.config`` is the path of the TOML
+        file, and ``args.params`` a dict of all its solver parameters. Without a TOML file
+        ``args.config`` is ``None`` and ``args.params`` the path of a text file, which the solver
+        reads.
 
     Raises:
         ValueError: If ``problem`` is not a problem type.
-        SystemExit: On an invalid command line or config file, on a parameter file that is
-            invalid when it is read here, or if ``solver`` is not registered for the problem type
-            (exit code 2); also after ``-h``.
+        SystemExit: On an invalid command line or TOML file, or if ``solver`` is not registered
+            for the problem type (exit code 2); also after ``-h``.
     """
     general = problem is None
     problem_type = None if general else _problem_type(problem)
@@ -547,7 +507,17 @@ def parse_args(
     _add_selectors(first_pass, problem_type, general=general)
     namespace, _ = first_pass.parse_known_args(argv)
     from_command_line = {dest: v for dest, v in vars(namespace).items() if v is not None}
-    config, from_config = _read_config(first_pass, namespace.config)
+    config_path = namespace.config
+    if config_path is None and default_config is not None and Path(default_config).exists():
+        config_path = default_config
+    # The solver reads a text file itself, from the path in args.params.
+    from_config, config, parameters = {}, {}, config_path
+    is_toml = config_path is not None and config_path.endswith(".toml")
+    if is_toml:
+        try:
+            from_config, config, parameters = load_config(config_path)
+        except ValueError as error:
+            _config_error(first_pass, config_path, error)
     if general:
         name = from_command_line.get("problem", from_config.get("problem"))
         if name is None:
@@ -555,17 +525,18 @@ def parse_args(
         try:
             problem_type = _problem_type(name)
         except ValueError as error:  # argparse has already checked a --problem value
-            _config_error(first_pass, namespace.config, f"[pipeline] problem: {error}")
+            _config_error(first_pass, config_path, f"[pipeline] problem: {error}")
     elif (other := from_config.pop("problem", problem)) != problem:
         message = f"[pipeline] problem = {other!r}, but {prog} solves {problem!r}"
-        _config_error(first_pass, namespace.config, message)
+        _config_error(first_pass, config_path, message)
     defaults = {
-        "config": None,
+        "config": config_path,
         "format": problem_type.default_reader,
         "solver": solver,
         "writer": problem_type.default_writer,
         **from_config,
     }
+    defaults["format"] = _format_name(defaults["format"])
     selected = {**defaults, **from_command_line}
     from_file = from_config.keys() - from_command_line.keys()
     stages = _select_components(first_pass, problem_type, selected, from_file)
@@ -585,16 +556,19 @@ def parse_args(
         component.register_arguments(groups[stage])
         _check_base_options(parser, stage, component)
     try:
-        parameters = _take_parameters(config)
         values = config_values(config, {name: g._group_actions for name, g in groups.items()})
     except ValueError as error:
-        _config_error(parser, selected["config"], error)
+        _config_error(parser, config_path, error)
     # Added after the config is read, so that no-<name> is not a config key.
     for group in groups.values():
         _add_no_options(parser, group)
     # argparse keeps a value that is already in the namespace instead of the option's default.
     args = parser.parse_args(argv, namespace=Namespace(**values))
     _check_selectors(parser, args, selected)
+    if config_path is not None:
+        args.params = parameters
+    if not is_toml:
+        args.config = None
 
     reader = stages["reader"]
     # Only the bqp script has -j; elsewhere "json" may be a component's own option.
@@ -609,8 +583,6 @@ def parse_args(
     # The deprecated -d and -i of biqbin_heuristic.py set verbose_floor.
     args.verbose = max(args.verbose, getattr(args, "verbose_floor", 0))
     configure_logging([logging.WARNING, logging.INFO, logging.DEBUG][min(args.verbose, 2)])
-    if parameters:
-        args.params = _merge_parameters(parser, args, parameters)
     return Pipeline(problem_type, reader, stages["solver"], stages["writer"]), args
 
 
@@ -621,6 +593,7 @@ def main(
     problem: str | None = None,
     solver: str = "default",
     description: str | None = None,
+    default_config: str | None = "params.toml",
 ) -> int:
     """Parse the command line and run the pipeline.
 
@@ -629,16 +602,24 @@ def main(
         prog: Script name shown in error messages and in the usage line. Without ``problem``
             the usage line shows ``-m biqbin`` instead.
         problem: Problem type name, a key of ``PROBLEM_TYPES``. ``None`` adds a
-            ``--problem`` option that selects it; it is required unless the config file has
+            ``--problem`` option that selects it; it is required unless the TOML file has
             ``problem``.
-        solver: Name of the solver used when neither the command line nor the config file
+        solver: Name of the solver used when neither the command line nor the TOML file
             selects one. It must be registered for the problem type.
         description: Help description; defaults to the problem type's description.
+        default_config: File that is read without ``--config``, if it exists. The path is
+            relative to the current directory. ``None`` turns this off. Without a file, the
+            solver reads the text file ``params`` if it exists.
 
     Returns:
         The exit code of ``Pipeline.run``.
     """
     pipeline, args = parse_args(
-        argv, prog=prog, problem=problem, solver=solver, description=description
+        argv,
+        prog=prog,
+        problem=problem,
+        solver=solver,
+        description=description,
+        default_config=default_config,
     )
     return pipeline.run(args)

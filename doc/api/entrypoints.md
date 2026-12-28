@@ -52,7 +52,8 @@ mpiexec -n 3 python -m biqbin --problem qubo tests/qubos/40/kcluster40_025_10_1.
 
 Every program selects its reader, solver and writer with `--format`, `--solver` and `--writer`,
 which also [load your own classes](../CUSTOM_SOLVER.md#running-a-custom-component-without-a-script).
-`--config` reads the options from a [configuration file](../CONFIGURATION.md).
+The programs read their settings from one [file](../CONFIGURATION.md): the one that `--config` names,
+or else `params.toml` in the current directory.
 
 Use `python biqbin_maxcut.py --help` (or the corresponding script) to inspect
 its arguments. For the general command, use `python -m biqbin --problem qubo --help`. See [input formats](../PROBLEM_INSTANCE_FORMATS.md), the

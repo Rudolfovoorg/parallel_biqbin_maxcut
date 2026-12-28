@@ -648,7 +648,7 @@ To run your own solver, reader or writer class without a script, see [Custom sol
 
 | Option | Purpose |
 |---|---|
-| `-p PARAMS` | [Solver parameter file](#solver-parameters) |
+| `--config FILE`, `-p FILE` | Read the [settings of the run](doc/CONFIGURATION.md) from this file instead of `params.toml`; the command line wins |
 | `-s FILEPATH` | [Initial solution file](doc/PROBLEM_INSTANCE_FORMATS.md#initial-solution-file) in JSON format |
 | `-w`, `--overwrite` | Overwrite an existing output |
 | `-o OUTPUT`, `--output OUTPUT` | Specify output filename; the default is `<problem instance>.output.json` |
@@ -660,12 +660,11 @@ To run your own solver, reader or writer class without a script, see [Custom sol
 | `--format FORMAT` | Select an input format by name, or a reader class as `module:Class` |
 | `--solver SOLVER` | Select a solver by name or as `module:Class` |
 | `--writer WRITER` | Select an output writer by name or as `module:Class` |
-| `--config FILE` | Read option values from a TOML file; the command line wins |
 | `--no-overwrite`, `--no-collect-root-data`, `--no-optimize` | Turn off a flag that the config file sets |
 | `-h`, `--help` | Display CLI help |
 
 Run the relevant Python entry point with `--help` for its exact supported options.
-To describe a run in a TOML file, see [Configuration file](doc/CONFIGURATION.md).
+To change the defaults of these options, edit [`params.toml`](params.toml).
 
 In the output file, the result is under `maxcut`, `qubo` or `bqp`, the name of the problem type.
 There, `computed_val` is the objective value and `x` is the binary solution vector. If BiqBin finds
@@ -720,14 +719,16 @@ The default maximum problem size is **1024 nodes**, controlled by `NMAX` in the 
 
 The solver parameters control the bundle method, cutting-plane separation and branching.
 
-- **Python programs:** set them in a parameter file (`-p`) or in the `[solver.parameters]` table of
-  a [configuration file](doc/CONFIGURATION.md#solver-parameters). Without `-p`, the file `params` in
-  the current directory is used if it exists.
-- **Python API:** pass a path or a mapping to the solver, such as `params={"max_bundle_iter": 20}`.
-- **`biqbin_executable`:** always needs a parameter file.
+- **Python programs:** edit [`params.toml`](params.toml), which lists every parameter. They read it
+  automatically from the current directory. To use another file, give `--config FILE`: a TOML file,
+  or a text file such as [`params`](params). A run reads only one file. See
+  [Configuration file](doc/CONFIGURATION.md).
+- **Python API:** pass the path of a text file or a mapping to the solver, such as
+  `params={"max_bundle_iter": 20, "root": True}`. The API does not read `params.toml`.
+- **`biqbin_executable`:** always needs a text file such as `params`.
 
-A parameter that you do not set keeps its default. The [`params`](params) file in this repository
-has the same values.
+The five parameters that turn something on or off are `true` or `false` in `params.toml`, and `1` or
+`0` in the table below and in `params`.
 
 | Parameter | Default | Description |
 |---|---|---|

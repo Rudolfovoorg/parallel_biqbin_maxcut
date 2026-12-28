@@ -14,6 +14,7 @@ import biqbin.logging as biqbin_logging
 from biqbin.arguments import parse_time_limit
 from biqbin.biqbin_base import BQPSolver, QUBOSolver
 from biqbin.biqbin_module import default_parameters
+from biqbin.config import load_parameters
 from biqbin.data_parsers import (
     BQPFromBQPFile,
     BQPFromJson,
@@ -28,7 +29,7 @@ from biqbin.data_parsers import (
     QuboFromQPLIB,
     QuboSolutionToJson,
 )
-from biqbin.pipeline import PROBLEM_TYPES, Pipeline, parse_args, register_solver
+from biqbin.pipeline import PROBLEM_TYPES, Pipeline, main, parse_args, register_solver
 from biqbin.solution import SolutionMaxCut
 
 # --------------------------------------------------------------------------- helpers
@@ -511,7 +512,6 @@ overwrite = true
                 "time": 5400,  # 90 minutes
                 "output": "cfg.json",
                 "overwrite": True,
-                "params": "params",
             },
         ),
         (
@@ -615,11 +615,19 @@ def test_config_selects_reader_writer_and_log_dir(tmp_path, name, reader):
         ),
         ("[solver.parameters]\nhep_iter = 5", ["[solver.parameters]", "'hep_iter'"]),
         ("[solver.parameters]\nhept_iter = '5'", ["[solver.parameters]", "hept_iter must be"]),
-        ("[solver.parameters]\nroot = true", ["[solver.parameters]", "root must be"]),
         ("[solver.parameters]\nhept_iter = 5.7", ["[solver.parameters]", "hept_iter must be"]),
         (
             "[solver.parameters]\nbranchingStrategy = 2",
             ["[solver.parameters]", "branchingStrategy must be 0 or 1, got 2"],
+        ),
+        ("[solver.parameters]\nhept_iter = true", ["[solver.parameters]", "hept_iter must be"]),
+        ('[solver]\nparams = "params"', ["unknown key 'params' in [solver]"]),
+        (
+            "[solver.parameters]\nroot = 2",
+            [
+                "[solver.parameters]",
+                "root must be 1 or 0 (or true or false in TOML or Python), got 2",
+            ],
         ),
         ("[solver.parameters]\nhept_iter = -1", ["[solver.parameters]", "hept_iter must be"]),
         (
@@ -637,8 +645,9 @@ def test_config_selects_reader_writer_and_log_dir(tmp_path, name, reader):
     ],
     ids=["unknown-table", "wrong-section", "not-a-boolean", "bad-value", "other-problem"]
     + ["unknown-key", "not-a-choice"]
-    + ["parameter-unknown", "parameter-string", "parameter-boolean", "parameter-fraction"]
+    + ["parameter-unknown", "parameter-string", "parameter-fraction"]
     + ["parameter-branchingStrategy"]
+    + ["parameter-boolean-for-a-number", "params-key", "parameter-number-for-a-boolean"]
     + ["parameter-negative", "parameter-too-large", "parameter-time-limit", "parameter-TriIneq"],
 )
 def test_config_mistake_is_an_argparse_error(capsys, tmp_path, content, messages):
@@ -663,32 +672,14 @@ def test_missing_config_file_is_an_argparse_error(capsys, tmp_path):
     assert "No such file" in err
 
 
-def test_config_parameters_are_merged_over_the_parameter_file(tmp_path):
-    params = tmp_path / "my_params"
-    params.write_text("pent_iter = 7\nhept_iter = 8\nadjust_TriIneq = 0\n")
+def test_config_parameters_are_completed_with_the_defaults(tmp_path):
     config = tmp_path / "run.toml"
-    config.write_text(
-        '[solver]\nparams = "missing"\n[solver.parameters]\nhept_iter = 9\nTriIneq = 100\n'
-    )
-    argv = ["x.json", "--config", str(config), "-p", str(params)]
-    _, args = pipeline_parse("qubo", argv)
+    config.write_text("[solver.parameters]\nhept_iter = 9\nadjust_TriIneq = false\nTriIneq = 100\n")
+    _, args = pipeline_parse("qubo", ["x.json", "--config", str(config)])
     expected = default_parameters()
     del expected["time_limit"]
-    expected.update(pent_iter=7, hept_iter=9, adjust_TriIneq=0, TriIneq=100)
+    expected.update(hept_iter=9, adjust_TriIneq=0, TriIneq=100)
     assert args.params == expected
-
-
-def test_mistake_in_the_parameter_file_under_a_config_table(capsys, tmp_path):
-    params = tmp_path / "my_params"
-    params.write_text("pent_iter = 5.7\n")
-    config = tmp_path / "run.toml"
-    config.write_text("[solver.parameters]\nhept_iter = 9\n")
-    with pytest.raises(SystemExit) as exit_info:
-        pipeline_parse("qubo", ["x.json", "--config", str(config), "-p", str(params)])
-    assert exit_info.value.code == 2
-    err = capsys.readouterr().err
-    assert f"parameter file '{params}', line 1: pent_iter must be" in err
-    assert str(config) not in err
 
 
 class ParametersOptionSolver(QUBOSolver):
@@ -707,7 +698,69 @@ def test_config_value_of_a_custom_parameters_option(qubo_solvers, tmp_path):
     argv = ["x.json", "--config", str(config)]
     _, args = pipeline_parse("qubo", argv, solver="own-parameters")
     assert args.parameters == "mine"
-    assert args.params == "params"
+
+
+# ----------------------------------------------------------------------- the file of a run
+
+
+@pytest.fixture
+def run_main(monkeypatch, tmp_path):
+    """Call ``main`` in a directory with run files; returns the arguments of the run."""
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "params").write_text("pent_iter = 6\n")
+    (tmp_path / "params.toml").write_text(
+        "[problem]\noptimize = true\n[solver.parameters]\npent_iter = 7\n"
+    )
+    (tmp_path / "named.toml").write_text("[solver.parameters]\npent_iter = 8\n")
+    (tmp_path / "no-table.toml").write_text("[problem]\noptimize = true\n")
+    monkeypatch.setattr(Pipeline, "run", lambda self, args: args)
+
+    def run(argv, **kwargs):
+        return main(["x.json", *argv], prog="biqbin_qubo.py", problem="qubo", **kwargs)
+
+    return run
+
+
+@pytest.mark.parametrize(
+    ("argv", "kwargs", "optimize", "pent_iter"),
+    [
+        ([], {}, True, 7),
+        (["--config", "params"], {}, False, 6),
+        (["-p", "named.toml"], {}, False, 8),
+        (["--params", "no-table.toml"], {}, True, 5),
+        ([], {"default_config": None}, False, 6),
+        ([], {"default_config": "missing.toml"}, False, 6),
+    ],
+    ids=["params.toml", "text-file", "toml-file", "no-table", "turned-off", "no-file"],
+)
+def test_run_reads_one_file(run_main, argv, kwargs, optimize, pent_iter):
+    args = run_main(argv, **kwargs)
+    assert args.optimize is optimize
+    assert load_parameters(args.params)["pent_iter"] == pent_iter
+
+
+def test_file_option_after_another_flag_is_an_argparse_error(capsys, run_main):
+    with pytest.raises(SystemExit) as exit_info:
+        run_main(["-wp", "named.toml"])
+    assert exit_info.value.code == 2
+    assert "option --config was parsed differently" in capsys.readouterr().err
+
+
+def test_mistake_in_params_toml_is_an_argparse_error(capsys, tmp_path, run_main):
+    (tmp_path / "params.toml").write_text("[solver.parameters]\nhep_iter = 5\n")
+    with pytest.raises(SystemExit) as exit_info:
+        run_main([])
+    assert exit_info.value.code == 2
+    assert "config file 'params.toml': [solver.parameters]" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("problem", list(SCRIPTS))
+def test_shipped_params_toml_changes_no_option(problem):
+    _, expected = pipeline_parse(problem, ["x.json"])
+    _, args = pipeline_parse(problem, ["x.json"], default_config="params.toml")
+    assert args.config == "params.toml"
+    parameters = load_parameters(expected.params)
+    assert vars(args) == {**vars(expected), "config": "params.toml", "params": parameters}
 
 
 # ----------------------------------------------------------------------------- Pipeline.run
@@ -806,6 +859,19 @@ def test_run_passes_log_dir_and_rank_to_rank_logging(monkeypatch, run_calls):
     )
     recording_pipeline(run_calls, None).run(Namespace(log_dir="logs", verbose=0))
     assert ("logs", 2) in run_calls
+
+
+def test_log_names_the_file_of_the_run(monkeypatch, run_calls, caplog):
+    monkeypatch.setattr("biqbin.pipeline.get_rank", lambda: 0)
+    monkeypatch.setattr(biqbin_logging.logger, "propagate", True)  # caplog is on the root logger
+    caplog.set_level(logging.INFO, logger="biqbin")
+    args = Namespace(log_dir=None, verbose=1, config="params.toml")
+    recording_pipeline(run_calls, {"maxcut": {}}).run(args)
+    load_parameters("params")  # the solver's constructor reads a text file
+    assert caplog.messages == [
+        "using the config file 'params.toml'",
+        "using the parameter file 'params'",
+    ]
 
 
 def test_run_without_result_on_rank0_raises(monkeypatch, run_calls):

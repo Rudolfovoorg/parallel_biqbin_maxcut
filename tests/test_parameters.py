@@ -6,12 +6,13 @@ import re
 import shutil
 import subprocess
 import sys
+import tomllib
 
 import pytest
 
 from biqbin.biqbin_module import default_parameters
+from biqbin.config import load_parameters
 from biqbin.logging import logger
-from biqbin.parameters import load_parameters
 
 
 @pytest.fixture
@@ -74,6 +75,12 @@ def test_mapping_is_completed_and_checked(built_in):
         load_parameters({"pent_iter": 5.0})
 
 
+def test_booleans_in_a_mapping_become_integers(built_in):
+    values = load_parameters({"root": True, "use_diff": False})
+    assert values == {**built_in, "root": 1, "use_diff": 0}
+    assert type(values["root"]) is type(values["use_diff"]) is int
+
+
 def test_no_file_at_the_default_path_uses_the_built_in_defaults(monkeypatch, tmp_path, built_in):
     monkeypatch.chdir(tmp_path)
     assert load_parameters("params") == built_in
@@ -86,6 +93,13 @@ def test_shipped_parameter_file_equals_the_built_in_defaults(built_in, warnings_
     assert sorted(names) == sorted([*built_in, "time_limit"])
     assert load_parameters("params") == built_in
     assert not warnings_log.records
+
+
+def test_shipped_config_file_lists_the_built_in_defaults(built_in):
+    with open("params.toml", "rb") as file:
+        table = tomllib.load(file)["solver"]["parameters"]
+    del built_in["TriIneq"]  # an error in the table while adjust_TriIneq is 1
+    assert table == built_in
 
 
 # --------------------------------------------------------------------------- runs on 3 ranks

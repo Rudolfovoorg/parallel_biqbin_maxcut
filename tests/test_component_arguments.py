@@ -64,9 +64,9 @@ def test_reader_registers_positional_only():
         (ProblemMaxCut, ["-O"], ["--optimize"], {"optimize": True}),
         (
             MaxCutSolver,
-            ["-s", "s", "-c", "-p", "p", "-t", "1"],
-            ["--solution", "s", "--collect-root-data", "--params", "p", "--time", "1"],
-            {"solution": "s", "collect_root_data": True, "params": "p", "time": 60},
+            ["-s", "s", "-c", "-t", "1"],
+            ["--solution", "s", "--collect-root-data", "--time", "1"],
+            {"solution": "s", "collect_root_data": True, "params": "params", "time": 60},
         ),
         (
             MaxCutSolutionToJson,
@@ -132,7 +132,8 @@ def test_problem_from_args_wrong_type_raises_type_error():
 
 def test_solver_from_args_passes_options_to_constructor(rank):
     rank(0)
-    args = parse(["-p", "pp", "-t", "1:30", "-c"], RecordingSolver)
+    args = parse(["-t", "1:30", "-c"], RecordingSolver)
+    args.params = "pp"  # set by the pipeline
     solver = RecordingSolver.from_args(args, "the-problem")
     assert type(solver) is RecordingSolver
     assert solver.problem_arg == "the-problem"
@@ -190,7 +191,8 @@ def test_solver_from_args_worker_does_not_open_solution_file(rank, tmp_path):
 
 def test_solver_from_args_forwards_extra_kwargs(rank):
     rank(0)
-    args = parse(["-p", "pp"], RecordingSolver)
+    args = parse([], RecordingSolver)
+    args.params = "pp"  # set by the pipeline
     solver = RecordingSolver.from_args(args, "p", sampler="S", num_reads=10)
     assert solver.kwargs["sampler"] == "S"
     assert solver.kwargs["num_reads"] == 10

@@ -1,0 +1,60 @@
+# Settings of the Python commands: biqbin_*.py and python -m biqbin.
+# A run reads one file: the one that --config names, or else this one from the current directory.
+#
+# Every value here is the default. Change what you need, or remove the "#" in front of a line.
+# An option on the command line wins over the file.
+# Guide: https://github.com/Rudolfovoorg/parallel_biqbin_maxcut/blob/main/doc/CONFIGURATION.md
+
+[pipeline]
+verbose   = 0               # 0 = warnings only, 1 = progress messages, 2 = debug messages
+# log-dir = "my-logs"       # also write a log file for each MPI rank to this directory
+
+# The defaults of the first three depend on the command. A value here applies to every command.
+# problem = "qubo"          # "maxcut", "qubo" or "bqp"; the scripts of other types then stop
+# format  = "json"          # file format of the problem; --help lists the names
+# solver  = "default"       # or your own class: "module:Class"
+# writer  = "json"          # or your own class: "module:Class"
+
+[problem]
+optimize = false            # true = divide the Max-Cut matrix by its greatest common divisor
+
+[solver]
+time              = 0       # time limit: 0 = none, 90 = 90 minutes, "1:30:00" = 1.5 hours
+collect-root-data = false   # true = save times and values of the root node in the output file
+# solution = "start.json"   # start from the solution in this file
+
+[solver.parameters]
+# Branch and bound
+root              = false   # true = compute only the bound of the root node
+use_diff          = true    # true = add cutting planes only when needed
+branchingStrategy = 1       # 0 = least fractional, 1 = most fractional
+
+# Bundle method
+init_bundle_iter  = 5       # iterations at the start
+max_bundle_iter   = 15      # maximum number of iterations
+
+# Cutting-plane iterations
+max_outer_iter    = 20      # maximum number of iterations
+extra_iter        = 10      # extra iterations if they could close the gap
+
+# Triangle inequalities
+triag_iter        = 5       # first iterations, for triangle inequalities
+violated_TriIneq  = 0.05    # add an inequality if it is violated by more than this
+adjust_TriIneq    = true    # true = add at most 10 times the number of Max-Cut vertices at a time
+# TriIneq         = 5000    # your own maximum number to add at a time; needs adjust_TriIneq = false
+
+# Pentagonal inequalities
+include_Pent      = true    # false = do not use them
+pent_iter         = 5       # next iterations, for pentagonal inequalities
+PentIneq          = 5000    # maximum number to add at a time; at least 3 * Pent_Trials
+Pent_Trials       = 60      # simulated annealing runs for each of the 3 types
+
+# Heptagonal inequalities
+include_Hepta     = true    # false = do not use them
+hept_iter         = 5       # next iterations, for heptagonal inequalities
+HeptaIneq         = 5000    # maximum number to add at a time; at least 4 * Hepta_Trials
+Hepta_Trials      = 50      # simulated annealing runs for each of the 4 types
+
+[writer]
+overwrite = false           # true = replace an existing output file
+# output  = "result.json"   # default: <problem instance>.output.json

@@ -26,8 +26,8 @@ from biqbin.biqbin_module import (
     set_primal_solution,
     update_mc_lower_bound_solution,
 )
+from biqbin.config import load_parameters
 from biqbin.logging import logger
-from biqbin.parameters import load_parameters
 from biqbin.problem import ProblemBQP, ProblemMaxCut, ProblemQubo
 from biqbin.solution import SolutionBQP, SolutionMaxCut, SolutionQubo
 from biqbin.utils import PrettyPrint, data_collector
@@ -57,9 +57,10 @@ class MaxCutSolver(PrettyPrint):
         Args:
             problem (ProblemMaxCut): Problem instance to be solved
             params (str or Mapping): Path of the parameter file, or solver parameter values by
-                name; the others keep their built-in default. The values are read here, so
-                assigning ``self.params`` later has no effect. While ``adjust_TriIneq`` is 1 the
-                solver replaces ``TriIneq`` with 10 times the number of vertices.
+                name; the others keep their built-in default. An on/off parameter such as
+                ``root`` can be ``True`` or ``False``. The values are read here, so assigning
+                ``self.params`` later has no effect. While ``adjust_TriIneq`` is 1 the solver
+                replaces ``TriIneq`` with 10 times the number of vertices.
             time_limit (int): time limit in seconds
             initial_estimate (np.ndarray or None): Optional initial estimate solution binary vector
             collect_heuristic_root_data (bool): Collect heuristic runtimes and objective
@@ -166,12 +167,8 @@ class MaxCutSolver(PrettyPrint):
             replacement="--collect-root-data",
             help=SUPPRESS,
         )
-        parser.add_argument(
-            "-p",
-            "--params",
-            default="params",
-            help='custom parameters file path (default: "params")',
-        )
+        # The default text file; the pipeline replaces it if the run has another file.
+        parser.set_defaults(params="params")
         # time limit format taken from SLURM docs https://slurm.schedmd.com/sbatch.html
         parser.add_argument(
             "-t",

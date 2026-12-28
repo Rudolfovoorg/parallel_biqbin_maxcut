@@ -137,14 +137,16 @@
 - Added --config FILE to every CLI. It reads the options from a TOML file; see
   doc/CONFIGURATION.md. The command line wins over the file, and the file wins
   over the defaults. --no-optimize, --no-overwrite and --no-collect-root-data
-  turn off a flag that the file sets.
+  turn off a flag that the file sets. -p and --params are now other names of
+  --config: a file whose name does not end in .toml is a text file with solver
+  parameters, as before. Give -p on its own, not joined as in -wp FILE.
 - An error during setup (instance file, -s file or solver construction) on any
   rank now prints the rank and the error and aborts the MPI job with code 10.
   Before, it could leave the job hanging. Bad content in the -s file is reported
   with the file's path.
 - The CLI scripts now share biqbin/pipeline.py, and --help groups the options by
-  component. The existing options are unchanged, except that -o "" now means the
-  default output path. biqbin_bqp.py no longer logs a separate "Initial
+  component. Apart from -p, the existing options are unchanged, except that -o ""
+  now means the default output path. biqbin_bqp.py no longer logs a separate "Initial
   solution:" line at INFO. from biqbin_bqp import BQPSolver no longer works;
   import it from biqbin.
 - Readers, problems, solvers, solutions and writers now declare their
@@ -164,15 +166,14 @@
 - Documented that the Python programs ignore time_limit in the parameter file and
   use -t instead, the format of the -s file, and how to write a reader and a
   writer.
-- Added the table [solver.parameters] to the --config file. It sets solver
-  parameters such as max_bundle_iter and wins over the parameter file, also over
-  one given with -p. See doc/CONFIGURATION.md.
+- The table [solver.parameters] of a TOML file sets solver parameters such as
+  max_bundle_iter. See doc/CONFIGURATION.md.
 - params of MaxCutSolver, QUBOSolver and BQPSolver can now also be a mapping of
   parameter values. The parameters are read when the solver is constructed, so
   setting self.params later has no effect.
-- The Python programs no longer need the file params in the current directory.
-  Without it they use the built-in defaults. Any other parameter file that does
-  not exist stops the run with an error instead of a crash.
+- The Python programs no longer need a parameter file. Without one they use the
+  built-in defaults. A parameter file other than params that does not exist stops
+  the run with an error instead of a crash.
 - The Python programs now check the parameter file. An unknown name, a line
   without "=" and a time_limit other than 0 give a warning. A wrong value, such
   as 5.7 for a whole number, stops the run; before, it was cut to 5 or ignored.
@@ -188,3 +189,18 @@
   the module returns the built-in defaults.
 - biqbin_executable now reads its parameter file on rank 0 only and sends the
   values to all ranks.
+- Added params.toml, which lists the options and solver parameters of the Python
+  programs with their defaults. The programs, and every script that calls main in
+  biqbin.pipeline, read it from the current directory unless --config names
+  another file. A run reads only one file: your edited file params is ignored
+  while params.toml is in the current directory. Use it with --config params (or
+  -p params), or remove params.toml. main(..., default_config=None) turns off the
+  automatic params.toml.
+- adjust_TriIneq, include_Pent, include_Hepta, root and use_diff can be true or
+  false in [solver.parameters], and True or False in a mapping for the Python API.
+  1 and 0 still work. The Python programs now report any other value as an error,
+  also in the parameter file.
+- If max_outer_iter and extra_iter are both 0, the bounding loop now stops after
+  one iteration, also in biqbin_executable. Before, it ran up to triag_iter +
+  pent_iter + hept_iter iterations. If these were 0 too, it did not stop, and the
+  job could abort with "Bundle size too large".

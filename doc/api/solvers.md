@@ -12,6 +12,7 @@ and heuristics. See the [custom solver guide](../CUSTOM_SOLVER.md) and
 ::: biqbin.MaxCutSolver
     options:
       members:
+        - solution_class
         - problem
         - register_arguments
         - from_args

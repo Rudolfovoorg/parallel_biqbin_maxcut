@@ -12,8 +12,9 @@ work with, rather than by the files that implement it.
 See [entry points](entrypoints.md) for MPI initialization, logging, and the
 command-line programs. The [input format guide](../PROBLEM_INSTANCE_FORMATS.md)
 and [custom solver guide](../CUSTOM_SOLVER.md) cover loading instances and
-implementing callbacks. See [utilities](utilities.md) for matrix conversion,
-QUBO export, JSON encoding, and result-data analysis.
+implementing callbacks. See [readers and writers](components.md) for the base
+classes of your own file formats, and [utilities](utilities.md) for matrix
+conversion, QUBO export, JSON encoding, and result-data analysis.
 
 ## Runnable QUBO example
 
@@ -83,8 +84,8 @@ live in `biqbin/problem.py`, results in `biqbin/solution.py`, and solvers in
 
 The API pages explicitly select the classes, methods, and utility functions
 intended for callers.
-Formatting helpers, conversion internals, parser base classes, and the raw
-native module are not listed as separate APIs. Public inherited methods are
+Formatting helpers, conversion internals, the built-in readers and writers, and
+the raw native module are not listed as separate APIs. Public inherited methods are
 shown on the main classes where they are used.
 
 To document another public API, add an explicit object directive to the

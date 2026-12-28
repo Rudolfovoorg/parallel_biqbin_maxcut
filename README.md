@@ -620,8 +620,9 @@ mpiexec -n 3 python3 biqbin_heuristic.py \
 ```
 
 The `biqbin_heuristic.py` example demonstrates replacing the default heuristic with a custom sampler.
+It needs the `dwave-samplers` package: `python -m pip install -r requirements-dev.txt`.
 
-For custom SDP bounds and heuristics, see [Custom solver guide](doc/CUSTOM_SOLVER.md) and [Custom SDP/heuristic callbacks](doc/CUSTOM_SDP_HEURISTIC.md).
+For custom SDP bounds and heuristics, see [Custom SDP/heuristic callbacks](doc/CUSTOM_SDP_HEURISTIC.md).
 
 ### General BQP solver
 
@@ -648,9 +649,9 @@ To run your own solver, reader or writer class without a script, see [Custom sol
 | Option | Purpose |
 |---|---|
 | `-p PARAMS` | Custom solver parameter file |
-| `-s FILEPATH` | Initial binary solution in JSON format |
+| `-s FILEPATH` | [Initial solution file](doc/PROBLEM_INSTANCE_FORMATS.md#initial-solution-file) in JSON format |
 | `-w`, `--overwrite` | Overwrite an existing output |
-| `-o OUTPUT`, `--output OUTPUT` | Specify output filename |
+| `-o OUTPUT`, `--output OUTPUT` | Specify output filename; the default is `<problem instance>.output.json` |
 | `-c`, `--collect-root-data` | Collect root-node SDP and heuristic data |
 | `-O`, `--optimize` | Divide the applicable Max-Cut matrix by its GCD |
 | `-t TIME`, `--time TIME` | Set the running time limit |
@@ -665,6 +666,11 @@ To run your own solver, reader or writer class without a script, see [Custom sol
 
 Run the relevant Python entry point with `--help` for its exact supported options.
 To describe a run in a TOML file, see [Configuration file](doc/CONFIGURATION.md).
+
+In the output file, the result is under `maxcut`, `qubo` or `bqp`, the name of the problem type.
+There, `computed_val` is the objective value and `x` is the binary solution vector. If BiqBin finds
+no feasible solution of a BQP instance, both are `null`. If the output file exists, BiqBin adds a
+number to the name, unless you give `-w`.
 
 Time limits follow Slurm-style syntax: `MM`, `MM:SS`, `HH:MM:SS`,
 `D-HH`, `D-HH:MM` or `D-HH:MM:SS`. For example, `-t 01:30` means
@@ -734,7 +740,7 @@ BiqBin's parameter file controls the bundle method, cutting-plane separation, br
 | `include_Hepta` | Include heptagonal inequalities |
 | `root` | Compute only the root SDP bound |
 | `use_diff` | Add cutting planes only when needed |
-| `time_limit` | Maximum runtime in seconds; `0` means no limit |
+| `time_limit` | Maximum runtime in seconds; `0` means no limit. Only the native executable uses it; for the Python programs use `-t` |
 | `branchingStrategy` | `0`: least fractional; `1`: most fractional |
 
 ---

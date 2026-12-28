@@ -15,8 +15,10 @@ from biqbin.utils import convert_numpy_to_json_serializable, from_sparse
 
 
 class FromFile(ABC):
-    """Interface for all file loader classes, subclasses must implement a `read` method,
-    that takes a filename and returns a ProblemMaxCut or it's subclass (i.e. ProblemQubo)
+    """Base class of the readers.
+
+    The constructor takes the filename. A subclass implements ``read()``, which returns a
+    ``ProblemMaxCut`` or one of its subclasses, such as ``ProblemQubo``.
     """
 
     problem_class: ClassVar[type[ProblemMaxCut]] = ProblemMaxCut
@@ -62,7 +64,8 @@ class FromFile(ABC):
         return cls(args.problem_instance, **kwargs)
 
     @abstractmethod
-    def read(self) -> ProblemMaxCut: ...
+    def read(self) -> ProblemMaxCut:
+        """Read ``self.filename`` and return the problem."""
 
 
 class MaxCutFromJson(FromFile):
@@ -315,8 +318,10 @@ class QuboFromQPLIB(FromFile):
 
 
 class ToFile(ABC):
-    """Base abstract class for saving the solution to disk. All subclasses must implenent the
-    `write` method that takes a solution and saves it as file.
+    """Base class of the writers.
+
+    A subclass implements a constructor that takes the solution, and ``write()``, which saves
+    the solution to a file.
     """
 
     cli_write_options: ClassVar[dict[str, bool]] = {"with_metadata": True}
@@ -370,7 +375,14 @@ class ToFile(ABC):
         )
 
     @abstractmethod
-    def write(self, filename: str, overwrite: bool = False, with_metadata: bool = True) -> None: ...
+    def write(self, filename: str, overwrite: bool = False, with_metadata: bool = True) -> None:
+        """Save the solution to a file.
+
+        Args:
+            filename: Destination filename.
+            overwrite: Replace an existing file when True; otherwise choose an unused filename.
+            with_metadata: Add the run statistics to the file.
+        """
 
     @classmethod
     def get_output_path(cls, out_file: str, overwrite: bool) -> str:
@@ -399,7 +411,16 @@ class ToFile(ABC):
     @classmethod
     @contextmanager
     def open_output(cls, filename: str, overwrite: bool):
-        """Open an output file without replacing an existing result by default."""
+        """Open an output file for writing, for use in a ``with`` statement.
+
+        Args:
+            filename: Destination filename. ``.json`` is added if the name does not end in it.
+            overwrite: Replace an existing file when True; otherwise add ``_1``, ``_2``, ... to
+                the name until it is unused.
+
+        Yields:
+            TextIO: The open text file.
+        """
         while True:
             output_path = cls.get_output_path(filename, overwrite)
             try:

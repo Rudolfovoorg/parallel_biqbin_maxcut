@@ -90,6 +90,12 @@ Run Python solver scripts with at least three MPI processes from the repository
 root. See the [runnable API example](api/index.md#runnable-qubo-example) for
 launch instructions and creating a QUBO directly from a NumPy matrix.
 
+### `FromFile` class
+
+Every reader is a subclass of [`biqbin.FromFile`](api/components.md#biqbin.FromFile), whose constructor takes the filename.
+A subclass implements `read()`, which returns a `ProblemMaxCut` or one of its subclasses, such as `ProblemQubo`.
+See the [example of your own reader](CUSTOM_SOLVER.md#example-a-reader-and-a-writer).
+
 ## Edge-Weight List input example
 
 > **NOTE:** This is the only file format that the C-Version (biqbin_executable) accepts.
@@ -189,12 +195,33 @@ minimize
 0 # number of non-default constraint names
 ```
 
-### `FromFile` class
-
-Every reader is a subclass of `biqbin.FromFile`, whose constructor takes the filename.
-A subclass implements `read()`, which returns a `ProblemMaxCut` or one of its subclasses, such as `ProblemQubo`.
-See [what the command line expects](CUSTOM_SOLVER.md#what-the-command-line-expects) of your own reader.
-
 ## BQP input example
 
 BQP input is explained [here](BQP_INPUT_EXAMPLE.md).
+
+## Initial solution file
+
+The `-s` option takes a JSON file with a solution to start from:
+
+```json
+{"initial_estimate": [1, 0, 1]}
+```
+
+BiqBin uses it at the root node instead of the heuristic. Every entry is `0` or `1`. The length of
+the vector depends on the problem type:
+
+| Problem type | Entries |
+| --- | --- |
+| Max-Cut | One per node. BiqBin fixes the last node to `0` and ignores its entry. If that entry is `1` in your solution, swap `0` and `1` in the whole vector. |
+| QUBO | One per variable. |
+| BQP | One per variable. |
+
+BiqBin stops with an error if the vector has the wrong length or an entry other than `0` or `1`, or
+if a BQP vector does not satisfy `A @ x = b`.
+
+For example, to start a QUBO run from a solution file:
+
+```bash
+mpiexec -n 3 python biqbin_qubo.py tests/qubos/40/kcluster40_025_10_1.json \
+  -s tests/w_solution/kcluster40_025_10_1.json_initial_solution.json
+```

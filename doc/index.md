@@ -29,10 +29,10 @@ For custom callbacks, use the separate [SDP and heuristic template](CUSTOM_SDP_H
 
 - [Installation](INSTALLATION.md) — native Linux, Conda and Docker setup.
 - [HPC execution](HPC_EXAMPLE.md) — environment modules and batch scheduling.
-- [Problem instance formats](PROBLEM_INSTANCE_FORMATS.md) — supported Max-Cut and QUBO input representations.
+- [Problem instance formats](PROBLEM_INSTANCE_FORMATS.md) — the input file formats of each problem type.
 - [Configuration file](CONFIGURATION.md) — describing a run in a TOML file.
 - [BQP input example](BQP_INPUT_EXAMPLE.md) — general BQP input format.
-- [Custom solvers](CUSTOM_SOLVER.md) — implementing custom optimization callbacks.
+- [Custom solvers](CUSTOM_SOLVER.md) — running your own solver, reader or writer, with its own command-line options.
 - [Custom SDP bounds and heuristics](CUSTOM_SDP_HEURISTIC.md) — callback contracts and integration details.
 
 ## Python API reference

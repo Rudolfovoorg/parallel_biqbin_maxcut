@@ -2,7 +2,7 @@
 
 ## Overview
 
-`biqbin` exposes four callback methods you can override in a subclass of `MaxCutSolver` or `QUBOSolver` to plug in custom SDP bounds and heuristics at different points in the branch-and-bound tree.
+`biqbin` exposes four callback methods you can override in a subclass of `MaxCutSolver`, `QUBOSolver` or `BQPSolver` to plug in custom SDP bounds and heuristics at different points in the branch-and-bound tree.
 
 | Method | When it runs | Purpose |
 |---|---|---|
@@ -110,13 +110,72 @@ command-line error before MPI starts.
 
 ### What the command line expects
 
-- **Solver:** the command line calls `solve()`, not `compute()`, so an overridden `compute()`
-  does not run. To use your own result class, set `solution_class` on the solver.
-- **Reader:** subclass `biqbin.FromFile` or one of the readers in `biqbin`. Set `problem_class`
-  to the class that `read()` returns, and pass `self.optimize_input` on to the problem that
-  `read()` builds. Otherwise `-O` has no effect.
-- **Writer:** subclass `biqbin.ToFile` or one of the writers in `biqbin`. Its constructor takes
-  the solution.
+- **Solver:** subclass `MaxCutSolver` for `--problem maxcut`, `QUBOSolver` for `qubo` or `BQPSolver`
+  for `bqp`. The command line calls `solve()`, not `compute()`, so an overridden `compute()` does
+  not run. To use your own result class, set
+  [`solution_class`](api/solvers.md#biqbin.MaxCutSolver.solution_class) on the solver.
+- **Reader:** subclass [`biqbin.FromFile`](api/components.md#biqbin.FromFile) or one of the readers
+  in `biqbin`. Set `problem_class` to the class that `read()` returns, and pass
+  `self.optimize_input` on to the problem that `read()` builds. Otherwise `-O` has no effect.
+- **Writer:** subclass [`biqbin.ToFile`](api/components.md#biqbin.ToFile) or one of the writers in
+  `biqbin`. The constructor takes the solution. `write` must accept `filename`, `overwrite` and
+  `with_metadata`, because the command line passes all three. A subclass of `QuboSolutionToJson` or
+  `BQPToJson` must also accept `with_maxcut_solution`. Open the file with
+  `self.open_output(filename, overwrite)`. It does not replace an existing file unless `overwrite`
+  is true, and the filename always ends in `.json`.
+
+### Example: a reader and a writer
+
+Save this file as `my_formats.py` in the repository root. The reader loads a QUBO matrix from a CSV
+file. The writer saves only the value, the solution vector and the run time.
+
+```python
+import json
+
+import numpy as np
+
+from biqbin import FromFile, ProblemQubo, ToFile
+
+
+class QuboFromCsv(FromFile):
+    problem_class = ProblemQubo
+
+    def read(self):
+        return ProblemQubo(
+            Q=np.loadtxt(self.filename, delimiter=","),
+            offset=0,
+            problem_name=self.problem_name,
+            is_minimization=True,
+            optimize_input=self.optimize_input,
+        )
+
+
+class ShortJson(ToFile):
+    def __init__(self, solution):
+        self.solution = solution
+
+    def write(self, filename, overwrite=False, with_metadata=True):
+        result = {
+            "value": self.solution.solution["computed_val"],
+            "x": self.solution.solution["x"],
+        }
+        if with_metadata:
+            result["seconds"] = self.solution.meta_data["time"]
+        with self.open_output(filename, overwrite) as file:
+            json.dump(result, file)
+```
+
+Create a small instance and solve it:
+
+```bash
+printf '%s\n' "-1,2,0" "2,-1,2" "0,2,-1" > small.csv
+mpiexec -n 3 python -m biqbin --problem qubo \
+  --format my_formats:QuboFromCsv --writer my_formats:ShortJson \
+  small.csv
+```
+
+The result is in `small.csv.output.json`: the value is `-2.0` and `x` is `[1, 0, 1]`. See
+[solutions](api/solutions.md) for the other fields of a solution.
 
 ### Adding your own options
 
@@ -137,26 +196,36 @@ For example, save this solver as `my_solver.py` in the repository root:
 from biqbin import QUBOSolver
 
 
-class RestartSolver(QUBOSolver):
-    def __init__(self, *args, restarts: int = 1, **kwargs):
+class RepeatedHeuristicSolver(QUBOSolver):
+    def __init__(self, *args, heuristic_runs: int = 1, **kwargs):
         super().__init__(*args, **kwargs)
-        self.restarts = restarts
+        self.heuristic_runs = heuristic_runs
 
     @classmethod
     def register_arguments(cls, parser):
         super().register_arguments(parser)
-        parser.add_argument("--restarts", type=int, default=1, help="heuristic restarts")
+        parser.add_argument(
+            "--heuristic-runs", type=int, default=1, help="times to run the heuristic per call"
+        )
 
     @classmethod
     def from_args(cls, args, problem, **kwargs):
-        return super().from_args(args, problem, restarts=args.restarts, **kwargs)
+        return super().from_args(args, problem, heuristic_runs=args.heuristic_runs, **kwargs)
+
+    def heuristic(self, L, *args, **kwargs):
+        run = super().heuristic
+        solutions = [run(L, *args, **kwargs) for _ in range(self.heuristic_runs)]
+        return max(solutions, key=lambda x: x @ L[:-1, :-1] @ x)
 ```
 
-Your callbacks read the value from `self.restarts`. Run the solver with:
+The built-in heuristic uses random numbers, so each run can find a different solution. The built-in
+SDP bound can call `heuristic` several times at each node. With `--heuristic-runs 5`, each of these
+calls runs the built-in heuristic 5 times and returns the solution with the largest cut, so the runs
+multiply. "Heuristic calls" in the summary counts the calls, not the runs. Run it with:
 
 ```bash
 mpiexec -n 3 python -m biqbin --problem qubo \
-  --solver my_solver:RestartSolver --restarts 5 \
+  --solver my_solver:RepeatedHeuristicSolver --heuristic-runs 5 \
   tests/qubos/40/kcluster40_025_10_1.json
 ```
 
@@ -171,11 +240,12 @@ Register the solver under a name with `register_solver`, then call `main`, as
 from biqbin.pipeline import main, register_solver
 
 if __name__ == "__main__":
-    register_solver("qubo", "restart", RestartSolver)
-    raise SystemExit(main(prog="my_solver.py", problem="qubo", solver="restart"))
+    register_solver("qubo", "repeated-heuristic", RepeatedHeuristicSolver)
+    raise SystemExit(main(prog="my_solver.py", problem="qubo", solver="repeated-heuristic"))
 ```
 
-Then run `mpiexec -n 3 python my_solver.py --restarts 5 tests/qubos/40/kcluster40_025_10_1.json`.
+Then run
+`mpiexec -n 3 python my_solver.py --heuristic-runs 5 tests/qubos/40/kcluster40_025_10_1.json`.
 
 See [command-line programs](api/entrypoints.md#command-line-programs) for both functions.
 
@@ -190,6 +260,7 @@ your own script, use [`parse_args`](api/entrypoints.md#biqbin.pipeline.parse_arg
 | `args = ArgParserQubo().parse_args()` | `pipeline, args = parse_args(prog="my_solver.py", problem="qubo")` |
 | `args.format(args.problem_instance, ...)` | `pipeline.reader(args.problem_instance, ...)` |
 | `args.collect_heur_data` | `args.collect_root_data` |
+| your own reader, added to `FORMAT_CHOICES` | `--format module:Class` on the command line |
 | your own options, from a parser subclass or `parser.add_argument(...)` | [`register_arguments`](#adding-your-own-options) on the solver; register the solver and pass its name to `parse_args` as `solver` |
 
 For `ArgParserMaxCut` and `ArgParserBQP`, `problem` is `"maxcut"` and `"bqp"`. For
@@ -221,7 +292,8 @@ configure_rank_logging("my.logs", get_rank())
 
 Without `--log-dir`, logs go only to stderr. Bare `--log-dir` selects
 `<input stem>.logs` in the current directory; `--log-dir PATH` selects a custom
-directory. Each rank appends to its own `rank-NNNNN.log`. Use separate directories
+directory. Put a bare `--log-dir` after the problem instance; before it, the instance
+is read as the directory. Each rank appends to its own `rank-NNNNN.log`. Use separate directories
 for concurrent jobs. A directory-creation or file-opening failure reports to
 stderr and calls `MPI_Abort(10)` so other ranks cannot hang in MPI communication.
 See [Native logging](https://github.com/Rudolfovoorg/parallel_biqbin_maxcut/blob/main/README.md#native-logging)

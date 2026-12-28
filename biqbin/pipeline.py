@@ -475,7 +475,8 @@ def parse_args(
     a ``module:Class`` value imports that module.
 
     A value on the command line wins over the config file, which wins over the option's
-    default. Every flag also gets a ``--no-<name>`` option that turns it off.
+    default. Every on/off flag (``store_true``) that ``--help`` shows also gets a ``--no-<name>``
+    option that turns it off.
 
     Returns:
         The selected pipeline and the parsed arguments. ``args.format`` is the reader name, or

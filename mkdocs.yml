@@ -22,6 +22,7 @@ nav:
       - Problems: api/problems.md
       - Solutions: api/solutions.md
       - Solvers: api/solvers.md
+      - Readers and writers: api/components.md
       - Entry points: api/entrypoints.md
       - Utilities: api/utilities.md
 

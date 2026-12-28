@@ -159,3 +159,6 @@
   biqbin.arguments.parse_time_limit for time limits. parse_args returns the
   pipeline and the arguments: the reader class is now pipeline.reader, and
   args.format is its name. See doc/CUSTOM_SOLVER.md for updating a script.
+- Documented that the Python programs ignore time_limit in the parameter file and
+  use -t instead, the format of the -s file, and how to write a reader and a
+  writer.

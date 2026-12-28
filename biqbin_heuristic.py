@@ -1,6 +1,7 @@
 """Command-line entry point for QUBO problems with a D-Wave simulated annealing heuristic."""
 
 from argparse import SUPPRESS, ArgumentParser, Namespace
+from collections.abc import Mapping
 from typing import Self
 
 import numpy as np
@@ -16,7 +17,7 @@ class QuboDwaveSampler(QUBOSolver):
     def __init__(
         self,
         problem,
-        params: str,
+        params: str | Mapping[str, int | float],
         time_limit: int,
         initial_estimate: np.ndarray | None,
         collect_heuristic_root_data: bool,

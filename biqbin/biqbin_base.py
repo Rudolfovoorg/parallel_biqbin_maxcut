@@ -2,6 +2,7 @@ __version__ = "3.0.0"
 
 import json
 from argparse import SUPPRESS, ArgumentParser, Namespace
+from collections.abc import Mapping
 from logging import INFO
 from typing import ClassVar, Self
 
@@ -26,6 +27,7 @@ from biqbin.biqbin_module import (
     update_mc_lower_bound_solution,
 )
 from biqbin.logging import logger
+from biqbin.parameters import load_parameters
 from biqbin.problem import ProblemBQP, ProblemMaxCut, ProblemQubo
 from biqbin.solution import SolutionBQP, SolutionMaxCut, SolutionQubo
 from biqbin.utils import PrettyPrint, data_collector
@@ -44,7 +46,7 @@ class MaxCutSolver(PrettyPrint):
     def __init__(
         self,
         problem: ProblemMaxCut,
-        params: str = "params",
+        params: str | Mapping[str, int | float] = "params",
         time_limit: int = 0,
         initial_estimate: np.ndarray | None = None,
         collect_heuristic_root_data: bool = False,
@@ -54,20 +56,29 @@ class MaxCutSolver(PrettyPrint):
 
         Args:
             problem (ProblemMaxCut): Problem instance to be solved
-            params (str): path to parameters file
+            params (str or Mapping): Path of the parameter file, or solver parameter values by
+                name; the others keep their built-in default. The values are read here, so
+                assigning ``self.params`` later has no effect. While ``adjust_TriIneq`` is 1 the
+                solver replaces ``TriIneq`` with 10 times the number of vertices.
             time_limit (int): time limit in seconds
             initial_estimate (np.ndarray or None): Optional initial estimate solution binary vector
             collect_heuristic_root_data (bool): Collect heuristic runtimes and objective
                 values on the root rank.
             collect_sdp_bound_root_data (bool): Collect SDP-bound runtimes and bounds
                 on the root rank.
+
+        Raises:
+            ValueError: If the parameter file cannot be read or a parameter is not valid.
         """
         self.__problem: ProblemMaxCut = problem
-        self.params: str = params
+        self.params: str | Mapping[str, int | float] = params
         self.time_limit: int = time_limit
         self.initial_estimate_solution: np.ndarray | None = None
 
         self.rank: int = get_rank()
+        # Every rank checks the parameters, so that a mistake stops all of them.
+        self.__parameters = load_parameters(params, log=self.rank == 0)
+
         # On root rank
         if self.rank == 0:
             if initial_estimate is not None:
@@ -515,7 +526,11 @@ class MaxCutSolver(PrettyPrint):
         set_node_evaluation(self._bab_node_evaluation)
         set_heuristic(self._call_heuristic)
         raw_results = run(
-            self.solver_name, self.problem.problem_name, input_matrix, self.params, self.time_limit
+            self.solver_name,
+            self.problem.problem_name,
+            input_matrix,
+            self.__parameters,
+            self.time_limit,
         )
 
         result = self._update_result_dict(raw_results)
@@ -581,10 +596,11 @@ class MaxCutSolver(PrettyPrint):
             abort_mpi(10)
 
     def __str__(self) -> str:
+        params = "given as values" if isinstance(self.params, Mapping) else self.params
         return (
             f"{super().__str__()}"
             f"    Problem = {self.problem.problem_name}\n"
-            f"Params path = {self.params}\n"
+            f"Params path = {params}\n"
             f" Time limit = {self.time_limit}\n"
         )
 
@@ -603,7 +619,7 @@ class QUBOSolver(MaxCutSolver):
     def __init__(
         self,
         problem: ProblemQubo,
-        params: str = "params",
+        params: str | Mapping[str, int | float] = "params",
         time_limit: int = 0,
         initial_estimate: np.ndarray | None = None,
         collect_heuristic_root_data: bool = False,
@@ -659,7 +675,7 @@ class BQPSolver(MaxCutSolver):
     def __init__(
         self,
         problem: ProblemBQP,
-        params: str = "params",
+        params: str | Mapping[str, int | float] = "params",
         time_limit: int = 0,
         initial_estimate=None,
         collect_heuristic_root_data=False,

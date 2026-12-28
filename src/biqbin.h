@@ -48,14 +48,14 @@ typedef enum Tags
 // BiqBin parameters and default values
 #ifndef PARAM_FIELDS
 #define PARAM_FIELDS                         \
-    P(int, init_bundle_iter, "%d", 3)        \
+    P(int, init_bundle_iter, "%d", 5)        \
     P(int, max_bundle_iter, "%d", 15)        \
     P(int, triag_iter, "%d", 5)              \
     P(int, pent_iter, "%d", 5)               \
     P(int, hept_iter, "%d", 5)               \
     P(int, max_outer_iter, "%d", 20)         \
     P(int, extra_iter, "%d", 10)             \
-    P(double, violated_TriIneq, "%lf", 1e-3) \
+    P(double, violated_TriIneq, "%lf", 0.05) \
     P(int, TriIneq, "%d", 5000)              \
     P(int, adjust_TriIneq, "%d", 1)          \
     P(int, PentIneq, "%d", 5000)             \
@@ -172,10 +172,13 @@ void Diag(double *X, const double *y, int n);
 void op_B(const Problem *P, double *y, const double *X);
 void op_Bt(const Problem *P, double *X, const double *tt);
 
-/* process_input.c */
-void print_symmetric_matrix(double *Mat, int N);
-int processCommandLineArguments(int argc, char **argv, int rank);
-int readParameters(const char *path, int rank);
+/* problem_setup.c */
+int broadcast_input(int read_error, int rank);
+
+/* process_input.c, only in biqbin_executable */
+int processCommandLineArguments(int argc, char **argv);
+void printParameters(void);
+int readParameters(const char *path);
 double *readData(const char *instance, int *adj_N);
 
 /* qap_simuted_annealing.c */

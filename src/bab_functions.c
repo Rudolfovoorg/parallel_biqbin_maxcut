@@ -6,6 +6,7 @@
 
 #include <mpi.h>
 #include "biqbin.h"
+#include "wrapper.h"
 
 /* defined in heap.c */
 extern Heap *heap;
@@ -84,9 +85,25 @@ int Bab_Init(int argc, char **argv, int rank)
 
     int read_error = 0;
 
-    // Process the command line arguments
-    if ((read_error = processCommandLineArguments(argc, argv, rank)))
+    // Only the master process reads the input
+#ifdef PURE_C
+    if (rank == 0)
+        read_error = processCommandLineArguments(argc, argv);
+#else
+    (void)argc;
+    (void)argv;
+    if (rank == 0)
+        read_error = wrapped_read_data();
+#endif
+
+    // Every process gets the problem and the parameters, or the error, of the master process
+    if ((read_error = broadcast_input(read_error, rank)))
         return read_error;
+
+#ifdef PURE_C
+    if (rank == 0)
+        printParameters();
+#endif
 
     // Seed the random number generator
     srand(2020);

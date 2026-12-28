@@ -531,7 +531,7 @@ def run_repeated_solve_case(case: str, log_dir: Path) -> None:
         second = BQPFromBQPFile("tests/bqp/test_bqp.data").read()
         BQPSolver(second, params="params").compute()
     elif case == "repeat_native_run":
-        run("repeat_native", "second_solve", problem.maxcut_adjacency_matrix, "params", 0)
+        run("repeat_native", "second_solve", problem.maxcut_adjacency_matrix, {}, 0)
     elif case == "repeat_rank0_only":
         if rank == 0:
             solver.compute()
@@ -566,6 +566,46 @@ def run_callback_ownership_case(case: str, log_dir: Path) -> None:
     write_marker(log_dir, case, get_rank(), "BIQBIN_TEST_CALLBACK_OWNER_PASSED")
 
 
+def run_parameter_mistake_case(case: str, log_dir: Path) -> None:
+    from biqbin import ProblemQubo, QUBOSolver, get_rank
+    from biqbin.biqbin_module import run
+    from biqbin.pipeline import main as pipeline_main
+
+    # Native diagnostics are read from here: MPI_Abort can stop the launcher before it forwards them.
+    with (log_dir / f"rank-{get_rank()}.stderr.log").open("w") as stderr:
+        os.dup2(stderr.fileno(), 2)
+
+    missing = str(log_dir / "missing_params")
+    if case == "params_missing_file_cli":
+        instance = "tests/custom_solvers_results/small_example_qubo.json"
+        pipeline_main([instance, "-p", missing], prog="biqbin_qubo.py", problem="qubo")
+    elif case == "params_missing_file_script":
+        QUBOSolver(ProblemQubo(np.diag([-2, 3]), 0, "missing_params", True), params=missing)
+    else:
+        values = {
+            "params_native_unknown_name": {"hep_iter": 5},
+            "params_native_wrong_type": {"hept_iter": 5.7},
+            "params_native_time_limit": {"time_limit": 60},
+        }[case]
+        run("native_params", "problem", make_problem().maxcut_adjacency_matrix, values, 0)
+
+
+def run_parameter_values_case(case: str, log_dir: Path) -> None:
+    from biqbin import MaxCutSolver, get_rank
+
+    class SlowRootSolver(MaxCutSolver):
+        def initial_sdp_bound(self, node, P0, P, *args, **kwargs) -> float:
+            time.sleep(1.1)
+            self.set_sdp_primal_solution(np.eye(P.n, dtype=np.float64))
+            return 1.0e9  # never prunes the root node
+
+    result = SlowRootSolver(make_problem(), params={"root": 1}, time_limit=1).solve()
+    if get_rank() == 0:
+        assert result["meta_data"]["eval_bab_nodes"] == 1
+        assert result["meta_data"]["time_limit_reached"]
+    write_marker(log_dir, case, get_rank(), "BIQBIN_TEST_PARAMETER_VALUES_PASSED")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--case", required=True)
@@ -580,6 +620,12 @@ def main() -> int:
 
     if args.case == "callback_ownership":
         run_callback_ownership_case(args.case, log_dir)
+        return 0
+    if args.case == "parameter_values":
+        run_parameter_values_case(args.case, log_dir)
+        return 0
+    if args.case.startswith("params_"):
+        run_parameter_mistake_case(args.case, log_dir)
         return 0
     if args.case.startswith("repeat_"):
         run_repeated_solve_case(args.case, log_dir)

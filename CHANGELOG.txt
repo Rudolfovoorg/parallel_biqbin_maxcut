@@ -164,3 +164,23 @@
 - Documented that the Python programs ignore time_limit in the parameter file and
   use -t instead, the format of the -s file, and how to write a reader and a
   writer.
+- Added the table [solver.parameters] to the --config file. It sets solver
+  parameters such as max_bundle_iter and wins over the parameter file, also over
+  one given with -p. See doc/CONFIGURATION.md.
+- params of MaxCutSolver, QUBOSolver and BQPSolver can now also be a mapping of
+  parameter values. The parameters are read when the solver is constructed, so
+  setting self.params later has no effect.
+- The Python programs no longer need the file params in the current directory.
+  Without it they use the built-in defaults. Any other parameter file that does
+  not exist stops the run with an error instead of a crash.
+- The Python programs now check the parameter file. An unknown name, a line
+  without "=" and a time_limit other than 0 give a warning. A wrong value, such
+  as 5.7 for a whole number, stops the run; before, it was cut to 5 or ignored.
+  A tab before "=" now works.
+- Changed the built-in defaults of init_bundle_iter from 3 to 5 and of
+  violated_TriIneq from 0.001 to 0.05, the values of the shipped params file.
+  This affects every run whose parameter file leaves them out, also with
+  biqbin_executable.
+- run() of the native module biqbin_module now takes a dict of parameter values
+  instead of the path of the parameter file. Its new function
+  default_parameters() returns the built-in defaults.

@@ -78,9 +78,9 @@ int wrapped_main(int argc, char **argv)
     /* each process allocates its local priority queue */
     heap = Init_Heap(HEAP_SIZE);
 
-    /* every process reads params and initializes B&B solution,
+    /* every process initializes B&B solution,
      * only master process creates output file, reads input graph
-     * and broadcast it */
+     * and params and broadcasts them */
     int read_error = Bab_Init(argc, argv, rank);
 
     if (read_error)

@@ -9,7 +9,8 @@ void allocMemory(void) {
 
     /* 
      * SP, SP->n, SP->L, PP, PP->n and PP->L 
-     * are all allocated and defined in readData (process_input.c),
+     * are all allocated and defined in process_adj_matrix on the master process
+     * and in broadcast_input on the workers (problem_setup.c),
      * before this function is called
      */
     int N = SP->n;

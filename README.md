@@ -648,7 +648,7 @@ To run your own solver, reader or writer class without a script, see [Custom sol
 
 | Option | Purpose |
 |---|---|
-| `-p PARAMS` | Custom solver parameter file |
+| `-p PARAMS` | [Solver parameter file](#solver-parameters) |
 | `-s FILEPATH` | [Initial solution file](doc/PROBLEM_INSTANCE_FORMATS.md#initial-solution-file) in JSON format |
 | `-w`, `--overwrite` | Overwrite an existing output |
 | `-o OUTPUT`, `--output OUTPUT` | Specify output filename; the default is `<problem instance>.output.json` |
@@ -718,30 +718,39 @@ The default maximum problem size is **1024 nodes**, controlled by `NMAX` in the 
 
 ## Solver parameters
 
-BiqBin's parameter file controls the bundle method, cutting-plane separation, branching and time limits.
+The solver parameters control the bundle method, cutting-plane separation and branching.
 
-| Parameter | Description |
-|---|---|
-| `init_bundle_iter` | Initial bundle-method iterations |
-| `max_bundle_iter` | Maximum bundle-method iterations |
-| `triag_iter` | Triangle inequality separation iterations |
-| `pent_iter` | Pentagonal inequality separation iterations |
-| `hept_iter` | Heptagonal inequality separation iterations |
-| `max_outer_iter` | Maximum cutting-plane outer iterations |
-| `extra_iter` | Additional refinement iterations |
-| `violated_TriIneq` | Triangle inequality violation threshold |
-| `TriIneq` | Maximum triangle inequalities to add |
-| `adjust_TriIneq` | Dynamically adjust triangle inequalities |
-| `PentIneq` | Number of pentagonal inequalities |
-| `HeptaIneq` | Number of heptagonal inequalities |
-| `Pent_Trials` | Pentagonal separation trials |
-| `Hepta_Trials` | Heptagonal separation trials |
-| `include_Pent` | Include pentagonal inequalities |
-| `include_Hepta` | Include heptagonal inequalities |
-| `root` | Compute only the root SDP bound |
-| `use_diff` | Add cutting planes only when needed |
-| `time_limit` | Maximum runtime in seconds; `0` means no limit. Only the native executable uses it; for the Python programs use `-t` |
-| `branchingStrategy` | `0`: least fractional; `1`: most fractional |
+- **Python programs:** set them in a parameter file (`-p`) or in the `[solver.parameters]` table of
+  a [configuration file](doc/CONFIGURATION.md#solver-parameters). Without `-p`, the file `params` in
+  the current directory is used if it exists.
+- **Python API:** pass a path or a mapping to the solver, such as `params={"max_bundle_iter": 20}`.
+- **`biqbin_executable`:** always needs a parameter file.
+
+A parameter that you do not set keeps its default. The [`params`](params) file in this repository
+has the same values.
+
+| Parameter | Default | Description |
+|---|---|---|
+| `init_bundle_iter` | `5` | Initial bundle-method iterations |
+| `max_bundle_iter` | `15` | Maximum bundle-method iterations |
+| `triag_iter` | `5` | Triangle inequality separation iterations |
+| `pent_iter` | `5` | Pentagonal inequality separation iterations |
+| `hept_iter` | `5` | Heptagonal inequality separation iterations |
+| `max_outer_iter` | `20` | Maximum cutting-plane outer iterations |
+| `extra_iter` | `10` | Additional refinement iterations |
+| `violated_TriIneq` | `0.05` | Triangle inequality violation threshold |
+| `TriIneq` | `5000` | Maximum triangle inequalities to add; used only if `adjust_TriIneq` is `0` |
+| `adjust_TriIneq` | `1` | `1`: set `TriIneq` to 10 times the number of vertices of the Max-Cut problem |
+| `PentIneq` | `5000` | Number of pentagonal inequalities |
+| `HeptaIneq` | `5000` | Number of heptagonal inequalities |
+| `Pent_Trials` | `60` | Pentagonal separation trials |
+| `Hepta_Trials` | `50` | Heptagonal separation trials |
+| `include_Pent` | `1` | Include pentagonal inequalities |
+| `include_Hepta` | `1` | Include heptagonal inequalities |
+| `root` | `0` | Compute only the root SDP bound |
+| `use_diff` | `1` | Add cutting planes only when needed |
+| `time_limit` | `0` | Maximum runtime in seconds; `0` means no limit. Only the native executable uses it; for the Python programs use `-t` |
+| `branchingStrategy` | `1` | `0`: least fractional; `1`: most fractional |
 
 ---
 

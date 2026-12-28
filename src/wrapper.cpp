@@ -9,6 +9,7 @@
 #include <pybind11/numpy.h>
 #include <pybind11/stl.h> // for std::vector
 
+#include "biqbin.h"
 #include "biqbin_cpp_api.h"
 #include "blas_laplack.h"
 
@@ -59,6 +60,7 @@ extern "C" void biqbin_log_write(int level, const char *format, ...)
 }
 
 /* biqbin's global variables from global_var.h */
+extern BiqBinParameters params;
 extern Problem *SP;
 extern Problem *PP;
 extern double *X; // Primal solution
@@ -84,7 +86,6 @@ extern int rank;
 extern int num_workers;
 
 static double running_time;
-static int time_limit;
 
 // Python received problem, memory is owned by Python
 static double *adj_matrix;
@@ -102,16 +103,57 @@ int get_rank()
     }
     return rank;
 }
-int get_time_limit() { return time_limit; }
 double get_root_sdp_bound() { return root_upper_bound; }
+
+/// @brief Built-in default of every parameter, by name
+py::dict default_parameters()
+{
+    py::dict defaults;
+#define P(type, name, format, def_value) \
+    defaults[#name] = static_cast<type>(def_value);
+    PARAM_FIELDS
+#undef P
+    return defaults;
+}
+
+/// @brief Set the global params: the defaults, overwritten by the given values
+/// @param values parameter values by name
+/// @param time_limit solving time limit in seconds, 0 if none
+static void set_parameters(const py::dict &values, int time_limit)
+{
+    py::dict merged = default_parameters();
+    for (auto item : values)
+    {
+        const std::string param_name = py::str(item.first);
+        // the time limit has its own argument in run
+        if (param_name == "time_limit" || !merged.contains(item.first))
+        {
+            fatal_error("Unknown solver parameter: " + param_name);
+        }
+        merged[item.first] = item.second;
+    }
+    merged["time_limit"] = time_limit;
+
+#define P(type, name, format, def_value)                                              \
+    try                                                                               \
+    {                                                                                 \
+        params.name = merged[#name].cast<type>();                                     \
+    }                                                                                 \
+    catch (const py::cast_error &)                                                    \
+    {                                                                                 \
+        fatal_error("The value of solver parameter " #name " is not a valid " #type); \
+    }
+    PARAM_FIELDS
+#undef P
+}
 
 /// @brief Run the solver, retrieve the solution
 /// @param prog_name argv[0] "biqbin_*.py"
 /// @param problem_instance_name argv[1] "problem_path_to_file"
-/// @param params_file_name argv[2] "path_to_params_file"
-/// @param time_limit_in solving time limit in seconds, 0 if none
+/// @param params_in parameter values by name, the others keep their default
+/// @param time_limit solving time limit in seconds, 0 if none
 /// @return biqbin maxcut result
-py::dict run_py(char *prog_name, char *problem_instance_name, py::array_t<double> &adj_matrix_in, char *params_file_name, int time_limit_in)
+py::dict run_py(char *prog_name, char *problem_instance_name, py::array_t<double> &adj_matrix_in, const py::dict &params_in, int time_limit)
 {
     // Native solver state is currently usable for only one solve per process.
     static bool solve_started = false;
@@ -135,7 +177,7 @@ py::dict run_py(char *prog_name, char *problem_instance_name, py::array_t<double
                     "Start a new MPI job to solve another problem.");
     }
 
-    time_limit = time_limit_in;
+    set_parameters(params_in, time_limit);
 
     if (rank == 0)
     {
@@ -146,9 +188,9 @@ py::dict run_py(char *prog_name, char *problem_instance_name, py::array_t<double
         adj_matrix = static_cast<double *>(adj_matrix_in.mutable_data());
     }
 
-    char *argv[3] = {prog_name, problem_instance_name, params_file_name};
+    char *argv[2] = {prog_name, problem_instance_name};
     solve_started = true;
-    wrapped_main(3, argv);
+    wrapped_main(2, argv);
 
     // Save results
     py::dict result_dict;
@@ -321,6 +363,7 @@ PYBIND11_MODULE(biqbin_module, m, "Biqbin solver")
     // Heuristic functions
     m.def("set_heuristic", &set_heuristic_override, "Override the heuristic function");
     m.def("run", &run_py, "Run the solver");
+    m.def("default_parameters", &default_parameters, "Built-in default of every solver parameter");
     m.def("goemans_williamson_heuristic", &run_heuristic_python, "Default C-implemented GW heuristic");
     m.def("update_mc_lower_bound_solution", &update_solution_python, "updates the MaxCut lower-bound solution if it is better than the current one");
 

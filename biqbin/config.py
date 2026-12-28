@@ -1,7 +1,8 @@
 """TOML config file for the command line (standard library only).
 
 A config file has a ``[pipeline]`` table and one table per stage. The keys of a table are the long
-option names without ``--``.
+option names without ``--``. ``[solver.parameters]`` is not matched with options: ``biqbin.pipeline``
+takes it out first.
 """
 
 import argparse

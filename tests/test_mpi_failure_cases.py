@@ -221,6 +221,31 @@ def test_compute_uses_its_own_callbacks(tmp_path):
     assert len(marker_files(log_dir, "BIQBIN_TEST_CALLBACK_OWNER_PASSED")) == 3, diagnostics
 
 
+@pytest.mark.parametrize(
+    "case, code, message",
+    [
+        ("params_missing_file_cli", 10, "cannot read parameter file '{log_dir}/missing_params'"),
+        ("params_missing_file_script", 1, "cannot read parameter file '{log_dir}/missing_params'"),
+        ("params_native_unknown_name", 10, "Unknown solver parameter: hep_iter"),
+        ("params_native_wrong_type", 10, "solver parameter hept_iter is not a valid int"),
+        ("params_native_time_limit", 10, "Unknown solver parameter: time_limit"),
+    ],
+)
+def test_parameter_mistake_ends_the_job(case, code, message, tmp_path):
+    cp, log_dir = run_case(case, tmp_path, timeout=30)
+    rank_stderr = "\n".join(path.read_text() for path in log_dir.glob("rank-*.stderr.log"))
+    diagnostics = f"returncode: {cp.returncode}\n{cp.stdout}\n{cp.stderr}\n{rank_stderr}"
+    assert cp.returncode == code, diagnostics
+    assert message.format(log_dir=log_dir) in rank_stderr, diagnostics
+
+
+def test_parameter_values_and_time_limit_reach_the_solver(tmp_path):
+    cp, log_dir = run_case("parameter_values", tmp_path, timeout=30)
+    diagnostics = f"returncode: {cp.returncode}\nstdout:\n{cp.stdout}\nstderr:\n{cp.stderr}"
+    assert cp.returncode == 0, diagnostics
+    assert len(marker_files(log_dir, "BIQBIN_TEST_PARAMETER_VALUES_PASSED")) == 3, diagnostics
+
+
 def test_cli_setup_error_on_rank0_ends_the_job(tmp_path):
     missing = tmp_path / "missing.json"
     output = tmp_path / "result.json"

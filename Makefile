@@ -81,14 +81,15 @@ C_OBJS = $(C_BUILD_DIR)/bundle.o $(C_BUILD_DIR)/allocate_free.o $(C_BUILD_DIR)/b
 	 	 $(C_BUILD_DIR)/bounding.o $(C_BUILD_DIR)/cutting_planes.o \
          $(C_BUILD_DIR)/evaluate.o $(C_BUILD_DIR)/heap.o $(C_BUILD_DIR)/ipm_mc_pk.o \
          $(C_BUILD_DIR)/heuristic.o $(C_BUILD_DIR)/main.o $(C_BUILD_DIR)/operators.o \
-         $(C_BUILD_DIR)/process_input.o $(C_BUILD_DIR)/qap_simulated_annealing.o
+         $(C_BUILD_DIR)/problem_setup.o $(C_BUILD_DIR)/process_input.o \
+         $(C_BUILD_DIR)/qap_simulated_annealing.o
 
 # Python extension objects
 OBJS =   $(WRAPPER_BUILD_DIR)/bundle.o $(WRAPPER_BUILD_DIR)/allocate_free.o $(WRAPPER_BUILD_DIR)/bab_functions.o \
 	 	 $(WRAPPER_BUILD_DIR)/bounding.o $(WRAPPER_BUILD_DIR)/cutting_planes.o \
          $(WRAPPER_BUILD_DIR)/evaluate.o $(WRAPPER_BUILD_DIR)/heap.o $(WRAPPER_BUILD_DIR)/ipm_mc_pk.o \
          $(WRAPPER_BUILD_DIR)/heuristic.o $(WRAPPER_BUILD_DIR)/main.o $(WRAPPER_BUILD_DIR)/operators.o \
-         $(WRAPPER_BUILD_DIR)/process_input.o $(WRAPPER_BUILD_DIR)/qap_simulated_annealing.o \
+         $(WRAPPER_BUILD_DIR)/problem_setup.o $(WRAPPER_BUILD_DIR)/qap_simulated_annealing.o \
 		 $(WRAPPER_BUILD_DIR)/wrapper_hooks.o $(WRAPPER_BUILD_DIR)/wrapper.o
 
 CFLAGS = $(OPTI) -Wall -W -pedantic
@@ -272,6 +273,7 @@ test-coverage-gaps:
 		tests/test_output_paths.py \
 		tests/test_component_arguments.py \
 		tests/test_pipeline.py \
+		tests/test_parameters.py \
 		$(if $(JUNIT_DIR),--junitxml=$(JUNIT_DIR)/$@.xml) \
 		-v --no-header
 

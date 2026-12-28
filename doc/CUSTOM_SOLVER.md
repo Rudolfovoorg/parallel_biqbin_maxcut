@@ -118,6 +118,10 @@ against the problem type, so make sure that it fits.
     `initial_estimate`, `collect_heuristic_root_data` and `collect_sdp_bound_root_data`. If it needs
     other arguments, override [`from_args`](#adding-your-own-options).
 
+    `params` is the path of a parameter file or a mapping of parameter values, such as
+    `{"max_bundle_iter": 20}`. Pass it on to `super().__init__()` unchanged. Setting `self.params`
+    later has no effect.
+
     The command line calls `solve()`, not `compute()`, so an overridden `compute()` does not run. To
     use your own result class, set
     [`solution_class`](api/solvers.md#biqbin.MaxCutSolver.solution_class) on the solver.

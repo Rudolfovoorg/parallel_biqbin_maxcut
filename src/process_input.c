@@ -2,18 +2,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h> // for numbering of output files
-#include <mpi.h>
 
 #include "biqbin.h"
-#include "wrapper.h"
 
-#ifdef PURE_C
 extern FILE *output;
-#endif
 extern BiqBinParameters params;
-extern Problem *SP;
-extern Problem *PP;
-extern int BabPbSize;
 
 // macro to handle the errors in the input reading
 #define READING_ERROR(file, cond, message)          \
@@ -24,149 +17,64 @@ extern int BabPbSize;
         exit(1);                                    \
     }
 
-void print_symmetric_matrix(double *Mat, int N)
+/* Create the output file and read the graph and the parameters.
+ * Only the master process calls this function. */
+int processCommandLineArguments(int argc, char **argv)
 {
-
-    double val;
-
-    for (int i = 0; i < N; i++)
-    {
-        for (int j = 0; j < N; j++)
-        {
-            val = (i >= j) ? Mat[i + j * N] : Mat[j + i * N];
-            printf("%24.16e", val);
-        }
-        printf("\n");
-    }
-}
-
-int processCommandLineArguments(int argc, char **argv, int rank)
-{
-
-    int read_error = 0;
-
-    if (argc != 3)
-    {
-        if (rank == 0)
-            fprintf(stderr, "Usage: ./biqbin file.rudy file.params\n");
-        read_error = 1;
-        return read_error;
-    }
-
-    /***** only master process creates output file and reads the whole graph *****/
 
     // Control the command line arguments
-    if (rank == 0)
+    if (argc != 3)
     {
-
-// Create the output file
-#ifdef PURE_C
-        char output_path[200];
-        sprintf(output_path, "%s.output", argv[1]);
-
-        // Check if the file already exists, if so aappend _<NUMBER> to the end of the output file name
-        struct stat buffer;
-        int counter = 1;
-
-        while (stat(output_path, &buffer) == 0)
-            sprintf(output_path, "%s.output_%d", argv[1], counter++);
-
-        output = fopen(output_path, "w");
-        if (!output)
-        {
-            fprintf(stderr, "Error: Cannot create output file.\n");
-            read_error = 1;
-            MPI_Bcast(&read_error, 1, MPI_INT, 0, MPI_COMM_WORLD);
-            return read_error;
-        }
-
-        // Read the input file instance
-        double *adj;
-        int adj_N;
-        adj = readData(argv[1], &adj_N);
-        if (!adj)
-        {
-            read_error = 1;
-        }
-        else
-        {
-            read_error = process_adj_matrix(adj, adj_N);
-            free(adj);
-        }
-#else
-        read_error = wrapped_read_data();
-#endif
-
-        // bcast first read_error then whole graph
-        MPI_Bcast(&read_error, 1, MPI_INT, 0, MPI_COMM_WORLD);
-        if (read_error)
-            return read_error;
-        else
-        {
-            MPI_Bcast(&(SP->n), 1, MPI_INT, 0, MPI_COMM_WORLD);
-            MPI_Bcast(SP->L, SP->n * SP->n, MPI_DOUBLE, 0, MPI_COMM_WORLD);
-        }
-    }
-    else
-    {
-
-        MPI_Bcast(&read_error, 1, MPI_INT, 0, MPI_COMM_WORLD);
-        if (read_error)
-            return read_error;
-
-        // allocate memory for original problem SP and subproblem PP
-        alloc(SP, Problem);
-        alloc(PP, Problem);
-
-        MPI_Bcast(&(SP->n), 1, MPI_INT, 0, MPI_COMM_WORLD);
-
-        // allocate memory for objective matrices for SP and PP
-        alloc_matrix(SP->L, SP->n, double);
-        alloc_matrix(PP->L, SP->n, double);
-
-        MPI_Bcast(SP->L, SP->n * SP->n, MPI_DOUBLE, 0, MPI_COMM_WORLD);
-
-        // IMPORTANT: last node is fixed to 0
-        // --> BabPbSize is one less than the size of problem SP
-        BabPbSize = SP->n - 1; // num_vertices - 1;
-        PP->n = SP->n;
-
-        int N2 = SP->n * SP->n;
-        int incx = 1;
-        int incy = 1;
-        dcopy_(&N2, SP->L, &incx, PP->L, &incy);
+        fprintf(stderr, "Usage: ./biqbin file.rudy file.params\n");
+        return 1;
     }
 
-    // Read the parameters from a user file
-    read_error = readParameters(argv[2], rank);
+    // Create the output file
+    char output_path[200];
+    sprintf(output_path, "%s.output", argv[1]);
+
+    // Check if the file already exists, if so aappend _<NUMBER> to the end of the output file name
+    struct stat buffer;
+    int counter = 1;
+
+    while (stat(output_path, &buffer) == 0)
+        sprintf(output_path, "%s.output_%d", argv[1], counter++);
+
+    output = fopen(output_path, "w");
+    if (!output)
+    {
+        fprintf(stderr, "Error: Cannot create output file.\n");
+        return 1;
+    }
+
+    // Read the input file instance
+    double *adj;
+    int adj_N;
+    adj = readData(argv[1], &adj_N);
+    if (!adj)
+        return 1;
+
+    int read_error = process_adj_matrix(adj, adj_N);
+    free(adj);
     if (read_error)
         return read_error;
 
-    /* adjust parameters */
-    // change number of added cutting planes per iteration to n*10
-    if (params.adjust_TriIneq)
-        params.TriIneq = SP->n * 10;
+    // Read the parameters from a user file
+    return readParameters(argv[2]);
+}
 
-#ifndef PURE_C
-    // BZ: Putting handling of all parameters on the TODO list
-    params.time_limit = get_time_limit();
-#else
-
-    if (rank == 0)
-    {
-        // print parameters to output file
-        fprintf(output, "BiqBin parameters:\n");
+/* Print the parameters to the output file */
+void printParameters(void)
+{
+    fprintf(output, "BiqBin parameters:\n");
 #define P(type, name, format, def_value) \
     fprintf(output, "%20s = " format "\n", #name, params.name);
-        PARAM_FIELDS
+    PARAM_FIELDS
 #undef P
-    }
-#endif
-    return read_error;
 }
 
 /* Read parameters contained in the file given by the argument */
-int readParameters(const char *path, int rank)
+int readParameters(const char *path)
 {
 
     FILE *paramfile;
@@ -182,8 +90,7 @@ int readParameters(const char *path, int rank)
     // open parameter file
     if ((paramfile = fopen(path, "r")) == NULL)
     {
-        if (rank == 0)
-            fprintf(stderr, "Error: parameter file %s not found.\n", path);
+        fprintf(stderr, "Error: parameter file %s not found.\n", path);
         return 1;
     }
 
@@ -211,7 +118,6 @@ int readParameters(const char *path, int rank)
 }
 
 /*** read graph file ***/
-#ifdef PURE_C
 double *readData(const char *instance, int *adj_N)
 {
     // open input file
@@ -264,107 +170,4 @@ double *readData(const char *instance, int *adj_N)
     fclose(f);
     // RK BabPbSize = num_vertices - 1; // num_vertices - 1;
     return Adj;
-}
-#endif
-
-/// @brief Builds the main Problem L matrix allocates Problem SP and PP global variables
-/// @param Adj Adjacency matrix of the instance
-/// @param num_vertices number of vertices in the graph
-/// @return 0 if success 1 if fail
-int process_adj_matrix(const double *Adj, int num_vertices)
-{
-
-    // Check if the problem size is compatible with Biqbin
-    if (num_vertices > NMAX)
-    {
-        fprintf(stderr, "Number of vertices larger than NMAX in biqbin_cpp_api.h\n");
-        abort_alloc_fail(1);
-    }
-    BabPbSize = num_vertices - 1; // RK // num_vertices - 1;
-    // allocate memory for original problem SP and subproblem PP
-    alloc(SP, Problem);
-    alloc(PP, Problem);
-
-    // size of matrix L
-    SP->n = num_vertices; // num vertices
-
-    // allocate memory for objective matrices for SP and PP
-    alloc_matrix(SP->L, SP->n, double);
-    alloc_matrix(PP->L, SP->n, double);
-
-    // IMPORTANT: last node is fixed to 0
-    // --> BabPbSize is one less than the size of problem SP
-    PP->n = SP->n;
-
-    /********** construct SP->L from Adj **********/
-    /*
-     * SP->L = [ Laplacian,  Laplacian*e; (Laplacian*e)',  e'*Laplacian*e]
-     */
-    // NOTE: we multiply with 1/4 afterwards when subproblems PP are created!
-    //       (in function createSubproblem)
-    // NOTE: Laplacian is stored in upper left corner of L
-
-    // (1) construct vec Adje = Adj*e
-    double *Adje;
-    alloc_vector(Adje, num_vertices, double);
-
-    for (int ii = 0; ii < num_vertices; ++ii)
-    {
-        for (int jj = 0; jj < num_vertices; ++jj)
-        {
-            Adje[ii] += Adj[jj + ii * num_vertices];
-        }
-    }
-
-    // (2) construct Diag(Adje)
-    double *tmp;
-    alloc_matrix(tmp, num_vertices, double);
-    Diag(tmp, Adje, num_vertices);
-
-    // (3) fill upper left corner of L with Laplacian = tmp - Adj,
-    //     vector parts and constant part
-    double sum_row = 0.0;
-    double sum = 0.0;
-
-    // NOTE: skip last vertex!!
-    for (int ii = 0; ii < num_vertices; ++ii)
-    {
-        for (int jj = 0; jj < num_vertices; ++jj)
-        {
-
-            // matrix part of L
-            if ((ii < num_vertices - 1) && (jj < num_vertices - 1))
-            {
-                SP->L[jj + ii * num_vertices] = tmp[jj + ii * num_vertices] - Adj[jj + ii * num_vertices];
-                sum_row += SP->L[jj + ii * num_vertices];
-            }
-            // vector part of L
-            else if ((jj == num_vertices - 1) && (ii != num_vertices - 1))
-            {
-                SP->L[jj + ii * num_vertices] = sum_row;
-                sum += sum_row;
-            }
-            // vector part of L
-            else if ((ii == num_vertices - 1) && (jj != num_vertices - 1))
-            {
-                SP->L[jj + ii * num_vertices] = SP->L[ii + jj * num_vertices];
-            }
-            // constant term in L
-            else
-            {
-                SP->L[jj + ii * num_vertices] = sum;
-            }
-        }
-        sum_row = 0.0;
-    }
-
-    int N2 = SP->n * SP->n;
-    int incx = 1;
-    int incy = 1;
-    dcopy_(&N2, SP->L, &incx, PP->L, &incy);
-
-    free(Adje);
-    free(tmp);
-
-    return 0;
 }

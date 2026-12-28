@@ -42,6 +42,7 @@ from biqbin.data_parsers import (
     ToFile,
 )
 from biqbin.logging import configure_logging, configure_rank_logging
+from biqbin.parameters import check_parameters, load_parameters
 from biqbin.problem import ProblemBQP, ProblemMaxCut, ProblemQubo
 
 
@@ -404,6 +405,35 @@ def _read_config(parser: ArgumentParser, path: str | None) -> tuple[dict, dict[s
     return config, selectors
 
 
+def _take_parameters(config: dict) -> dict[str, int | float]:
+    """Remove the ``[solver.parameters]`` table from the config and return it checked."""
+    solver = config.get("solver", {})
+    # A custom solver may have its own --parameters option; the value of that is not a table.
+    if not isinstance(solver.get("parameters"), dict):
+        return {}
+    table = solver.pop("parameters")
+    try:
+        check_parameters(table)
+    except ValueError as error:
+        raise ValueError(f"[solver.parameters]: {error}") from error
+    return table
+
+
+def _merge_parameters(
+    parser: ArgumentParser, args: Namespace, table: dict[str, int | float]
+) -> dict[str, int | float]:
+    """The parameters of ``args.params``, overwritten by the ``[solver.parameters]`` table."""
+    try:
+        merged = load_parameters(args.params)
+    except ValueError as error:
+        parser.error(str(error))
+    merged.update(table)
+    if "TriIneq" in table and merged["adjust_TriIneq"]:
+        message = "TriIneq has no effect while adjust_TriIneq is 1; set adjust_TriIneq = 0"
+        _config_error(parser, args.config, f"[solver.parameters]: {message}")
+    return merged
+
+
 def _exit_without_problem(
     prog: str, usage: str, description: str | None, argv: Sequence[str] | None
 ) -> NoReturn:
@@ -487,8 +517,9 @@ def parse_args(
     Takes the same arguments as ``main``. Parses ``argv`` twice: the first pass reads only the
     options that select components (``--problem``, ``--format``, ``--solver``, ``--writer``,
     ``--config``); the second reads every option of the selected components. Also sets the
-    ``biqbin`` log level from ``-v``. Makes no MPI call and opens no file except the config file;
-    a ``module:Class`` value imports that module.
+    ``biqbin`` log level from ``-v``. Makes no MPI call and opens no file except the config file
+    and, if that has a ``[solver.parameters]`` table, the solver parameter file; a
+    ``module:Class`` value imports that module.
 
     A value on the command line wins over the config file, which wins over the option's
     default. Every on/off flag (``store_true``) that ``--help`` shows also gets a ``--no-<name>``
@@ -496,12 +527,15 @@ def parse_args(
 
     Returns:
         The selected pipeline and the parsed arguments. ``args.format`` is the reader name, or
-        the ``module:Class`` text of the selected reader.
+        the ``module:Class`` text of the selected reader. ``args.params`` is the path of the
+        parameter file; with a ``[solver.parameters]`` table it is a dict of all parameter values
+        instead: the table over the parameter file over the built-in defaults.
 
     Raises:
         ValueError: If ``problem`` is not a problem type.
-        SystemExit: On an invalid command line or config file, or if ``solver`` is not
-            registered for the problem type (exit code 2); also after ``-h``.
+        SystemExit: On an invalid command line or config file, on a parameter file that is
+            invalid when it is read here, or if ``solver`` is not registered for the problem type
+            (exit code 2); also after ``-h``.
     """
     general = problem is None
     problem_type = None if general else _problem_type(problem)
@@ -551,6 +585,7 @@ def parse_args(
         component.register_arguments(groups[stage])
         _check_base_options(parser, stage, component)
     try:
+        parameters = _take_parameters(config)
         values = config_values(config, {name: g._group_actions for name, g in groups.items()})
     except ValueError as error:
         _config_error(parser, selected["config"], error)
@@ -574,6 +609,8 @@ def parse_args(
     # The deprecated -d and -i of biqbin_heuristic.py set verbose_floor.
     args.verbose = max(args.verbose, getattr(args, "verbose_floor", 0))
     configure_logging([logging.WARNING, logging.INFO, logging.DEBUG][min(args.verbose, 2)])
+    if parameters:
+        args.params = _merge_parameters(parser, args, parameters)
     return Pipeline(problem_type, reader, stages["solver"], stages["writer"]), args
 
 

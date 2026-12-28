@@ -38,7 +38,8 @@ problem type that the script solves.
 ## Tables and keys
 
 Every table and every key is optional. A key is the long name of an option without `--`, and
-`log-dir` and `log_dir` are the same key.
+`log-dir` and `log_dir` are the same key. Only the keys of
+[`[solver.parameters]`](#solver-parameters) are not options.
 
 | Table | Key | Value | Default |
 | --- | --- | --- | --- |
@@ -49,10 +50,11 @@ Every table and every key is optional. A key is the long name of an option witho
 | | `verbose` | `0` for warnings, `1` for INFO, `2` for DEBUG | `0` |
 | | `log-dir` | directory, or `true` for `<input stem>.logs` | no log files |
 | `[problem]` | `optimize` | `true` or `false` | `false` |
-| `[solver]` | `params` | path of the solver parameter file | `"params"` |
+| `[solver]` | `params` | path of the [solver parameter file](#solver-parameters) | `"params"`, if that file exists |
 | | `time` | time limit | `0`, no limit |
 | | `solution` | path of an [initial solution file](PROBLEM_INSTANCE_FORMATS.md#initial-solution-file) | none |
 | | `collect-root-data` | `true` or `false` | `false` |
+| `[solver.parameters]` | name of a [solver parameter](#solver-parameters) | number | value from the parameter file, or the built-in default |
 | `[writer]` | `output` | path of the output file | `<problem instance>.output.json` |
 | | `overwrite` | `true` or `false` | `false` |
 
@@ -63,13 +65,58 @@ for [custom components](#custom-components).
   `D-HH:MM:SS`. `time = 90` is 90 minutes. A value with a colon or a dash needs quotes:
   `time = "1:30:00"`.
 - **Relative paths** start at the current directory, not at the directory of the config file.
-- **Solver parameters** such as `max_bundle_iter` stay in the parameter file, which `params` names.
-  Its `time_limit` has no effect here; use `time`.
 - **Shared file system:** every MPI rank reads the config file, so all of them must be able to
-  open it.
+  open it. They must also be able to open a solver parameter file that you name.
 
 A mistake in the file, such as an unknown key or a wrong value, is reported with the file, the
 table and the key before MPI starts.
+
+## Solver parameters
+
+The table `[solver.parameters]` sets the parameters of the algorithm, such as the number of
+iterations. The README lists
+[all parameters and their defaults](https://github.com/Rudolfovoorg/parallel_biqbin_maxcut/blob/main/README.md#solver-parameters).
+Save this example as `parameters.toml`:
+
+```toml
+[pipeline]
+problem = "qubo"
+
+[solver]
+time = "1:30:00"
+
+[solver.parameters]
+max_bundle_iter = 20
+violated_TriIneq = 0.01
+```
+
+```bash
+mpiexec -n 3 python -m biqbin --config parameters.toml \
+  tests/qubos/40/kcluster40_025_10_1.json
+```
+
+Write only the parameters that you want to change. A later step replaces the values of an earlier
+one:
+
+1. The built-in defaults. They are the same as in the `params` file that comes with BiqBin.
+2. The parameter file that `-p` names or, without `-p`, the `params` key of `[solver]`. If neither
+   is given, the file `params` in the current directory is used if it exists.
+3. The table `[solver.parameters]`. It also wins over a file that `-p` names.
+
+Rules for the table:
+
+- **Names** are spelled as in the parameter file, with `_` and not `-`. Upper and lower case matter.
+- **Values** are numbers from 0 up. Only `violated_TriIneq` can have a fraction. Write `1` or `0`
+  to turn something on or off, not `true` or `false`.
+- **`TriIneq`** works only with `adjust_TriIneq = 0`. By default `adjust_TriIneq` is 1, and BiqBin
+  sets `TriIneq` to 10 times the number of vertices of the Max-Cut problem. `TriIneq` in the table
+  is therefore an error while `adjust_TriIneq` is 1.
+- **The time limit** is not a parameter here. Use `time` in `[solver]`. A `time_limit` in the
+  parameter file has no effect.
+- **Position:** keys of `[solver]`, such as `time`, go above the line `[solver.parameters]`.
+
+A wrong value in the parameter file also stops the run before the solve. An unknown name in that
+file gives a warning, and the line is skipped.
 
 ## Precedence
 
@@ -81,6 +128,8 @@ example, for the time limit:
 | | | no limit, the default |
 | `time = 90` | | 90 minutes |
 | `time = 90` | `-t 30` | 30 minutes |
+
+[Solver parameters](#solver-parameters) have their own order.
 
 To turn off a flag that the config file sets, use `--no-optimize`, `--no-collect-root-data` or
 `--no-overwrite`:

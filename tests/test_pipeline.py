@@ -13,6 +13,7 @@ import pytest
 import biqbin.logging as biqbin_logging
 from biqbin.arguments import parse_time_limit
 from biqbin.biqbin_base import BQPSolver, QUBOSolver
+from biqbin.biqbin_module import default_parameters
 from biqbin.data_parsers import (
     BQPFromBQPFile,
     BQPFromJson,
@@ -612,9 +613,28 @@ def test_config_selects_reader_writer_and_log_dir(tmp_path, name, reader):
             "[solver]\ntest-case = 99",
             ["[solver] test-case: 99 is not one of (0, 1,"],
         ),
+        ("[solver.parameters]\nhep_iter = 5", ["[solver.parameters]", "'hep_iter'"]),
+        ("[solver.parameters]\nhept_iter = '5'", ["[solver.parameters]", "hept_iter must be"]),
+        ("[solver.parameters]\nroot = true", ["[solver.parameters]", "root must be"]),
+        ("[solver.parameters]\nhept_iter = 5.7", ["[solver.parameters]", "hept_iter must be"]),
+        ("[solver.parameters]\nhept_iter = -1", ["[solver.parameters]", "hept_iter must be"]),
+        (
+            "[solver.parameters]\nhept_iter = 3000000000",
+            ["[solver.parameters]", "hept_iter must be", "2147483647"],
+        ),
+        (
+            "[solver.parameters]\ntime_limit = 60",
+            ["[solver.parameters]", "time_limit", "use [solver] time"],
+        ),
+        (
+            "[solver.parameters]\nTriIneq = 100",
+            ["[solver.parameters]", "TriIneq", "set adjust_TriIneq = 0"],
+        ),
     ],
     ids=["unknown-table", "wrong-section", "not-a-boolean", "bad-value", "other-problem"]
-    + ["unknown-key", "not-a-choice"],
+    + ["unknown-key", "not-a-choice"]
+    + ["parameter-unknown", "parameter-string", "parameter-boolean", "parameter-fraction"]
+    + ["parameter-negative", "parameter-too-large", "parameter-time-limit", "parameter-TriIneq"],
 )
 def test_config_mistake_is_an_argparse_error(capsys, tmp_path, content, messages):
     config = tmp_path / "run.toml"
@@ -636,6 +656,53 @@ def test_missing_config_file_is_an_argparse_error(capsys, tmp_path):
     err = capsys.readouterr().err
     assert f"config file '{config}'" in err
     assert "No such file" in err
+
+
+def test_config_parameters_are_merged_over_the_parameter_file(tmp_path):
+    params = tmp_path / "my_params"
+    params.write_text("pent_iter = 7\nhept_iter = 8\nadjust_TriIneq = 0\n")
+    config = tmp_path / "run.toml"
+    config.write_text(
+        '[solver]\nparams = "missing"\n[solver.parameters]\nhept_iter = 9\nTriIneq = 100\n'
+    )
+    argv = ["x.json", "--config", str(config), "-p", str(params)]
+    _, args = pipeline_parse("qubo", argv)
+    expected = default_parameters()
+    del expected["time_limit"]
+    expected.update(pent_iter=7, hept_iter=9, adjust_TriIneq=0, TriIneq=100)
+    assert args.params == expected
+
+
+def test_mistake_in_the_parameter_file_under_a_config_table(capsys, tmp_path):
+    params = tmp_path / "my_params"
+    params.write_text("pent_iter = 5.7\n")
+    config = tmp_path / "run.toml"
+    config.write_text("[solver.parameters]\nhept_iter = 9\n")
+    with pytest.raises(SystemExit) as exit_info:
+        pipeline_parse("qubo", ["x.json", "--config", str(config), "-p", str(params)])
+    assert exit_info.value.code == 2
+    err = capsys.readouterr().err
+    assert f"parameter file '{params}', line 1: pent_iter must be" in err
+    assert str(config) not in err
+
+
+class ParametersOptionSolver(QUBOSolver):
+    """Its own option has the name of the config table of the solver parameters."""
+
+    @classmethod
+    def register_arguments(cls, parser):
+        super().register_arguments(parser)
+        parser.add_argument("--parameters")
+
+
+def test_config_value_of_a_custom_parameters_option(qubo_solvers, tmp_path):
+    register_solver("qubo", "own-parameters", ParametersOptionSolver)
+    config = tmp_path / "run.toml"
+    config.write_text('[solver]\nparameters = "mine"\n')
+    argv = ["x.json", "--config", str(config)]
+    _, args = pipeline_parse("qubo", argv, solver="own-parameters")
+    assert args.parameters == "mine"
+    assert args.params == "params"
 
 
 # ----------------------------------------------------------------------------- Pipeline.run

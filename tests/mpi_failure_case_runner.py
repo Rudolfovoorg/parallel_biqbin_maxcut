@@ -531,7 +531,7 @@ def run_repeated_solve_case(case: str, log_dir: Path) -> None:
         second = BQPFromBQPFile("tests/bqp/test_bqp.data").read()
         BQPSolver(second, params="params").compute()
     elif case == "repeat_native_run":
-        run("repeat_native", "second_solve", problem.maxcut_adjacency_matrix, {}, 0)
+        run("repeat_native", "second_solve", problem.maxcut_adjacency_matrix, {})
     elif case == "repeat_rank0_only":
         if rank == 0:
             solver.compute()
@@ -585,9 +585,8 @@ def run_parameter_mistake_case(case: str, log_dir: Path) -> None:
         values = {
             "params_native_unknown_name": {"hep_iter": 5},
             "params_native_wrong_type": {"hept_iter": 5.7},
-            "params_native_time_limit": {"time_limit": 60},
         }[case]
-        run("native_params", "problem", make_problem().maxcut_adjacency_matrix, values, 0)
+        run("native_params", "problem", make_problem().maxcut_adjacency_matrix, values)
 
 
 def run_parameter_values_case(case: str, log_dir: Path) -> None:

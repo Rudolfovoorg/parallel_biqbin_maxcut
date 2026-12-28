@@ -13,11 +13,10 @@ def run(
     problem_instance_path: str,
     maxcut_adj_matrix: npt.NDArray[np.float64] | None,
     params: dict[str, int | float],
-    time_limit: int,
 ) -> dict:
     """Runs the solver, returns a solution dictionary on mpi rank 0
 
-    All ranks solve with the parameters and the time limit of rank 0. An unknown parameter name or
+    All ranks solve with the parameters of rank 0. An unknown parameter name or
     a value of the wrong type on any rank aborts the MPI job.
 
     Args:
@@ -25,8 +24,8 @@ def run(
         problem_instance_path (str): Name or path of the problem instance.
         maxcut_adj_matrix (np.ndarray | None): Max-Cut adjacency matrix, used only on rank 0.
         params (dict[str, int | float]): Solver parameters by name. Parameters that are left out
-            keep the value of ``default_parameters()``. ``time_limit`` is not accepted here.
-        time_limit (int): Time limit in seconds, 0 for no limit.
+            keep the value of ``default_parameters()``. ``time_limit`` is in seconds, 0 for no
+            limit.
     """
     ...
 

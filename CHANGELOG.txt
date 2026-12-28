@@ -181,6 +181,6 @@
   violated_TriIneq from 0.001 to 0.05, the values of the shipped params file.
   This affects every run whose parameter file leaves them out, also with
   biqbin_executable.
-- run() of the native module biqbin_module now takes a dict of parameter values
-  instead of the path of the parameter file. Its new function
-  default_parameters() returns the built-in defaults.
+- run() of the native module biqbin_module now takes a dict of parameter values,
+  time_limit included, instead of the path of the parameter file and the time
+  limit. Its new function default_parameters() returns the built-in defaults.

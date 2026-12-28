@@ -228,7 +228,6 @@ def test_compute_uses_its_own_callbacks(tmp_path):
         ("params_missing_file_script", 1, "cannot read parameter file '{log_dir}/missing_params'"),
         ("params_native_unknown_name", 10, "Unknown solver parameter: hep_iter"),
         ("params_native_wrong_type", 10, "solver parameter hept_iter is not a valid int"),
-        ("params_native_time_limit", 10, "Unknown solver parameter: time_limit"),
     ],
 )
 def test_parameter_mistake_ends_the_job(case, code, message, tmp_path):

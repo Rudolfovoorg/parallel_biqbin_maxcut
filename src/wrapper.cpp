@@ -118,21 +118,18 @@ py::dict default_parameters()
 
 /// @brief Set the global params: the defaults, overwritten by the given values
 /// @param values parameter values by name
-/// @param time_limit solving time limit in seconds, 0 if none
-static void set_parameters(const py::dict &values, int time_limit)
+static void set_parameters(const py::dict &values)
 {
     py::dict merged = default_parameters();
     for (auto item : values)
     {
         const std::string param_name = py::str(item.first);
-        // the time limit has its own argument in run
-        if (param_name == "time_limit" || !merged.contains(item.first))
+        if (!merged.contains(item.first))
         {
             fatal_error("Unknown solver parameter: " + param_name);
         }
         merged[item.first] = item.second;
     }
-    merged["time_limit"] = time_limit;
 
 #define P(type, name, format, def_value)                                              \
     try                                                                               \
@@ -150,10 +147,10 @@ static void set_parameters(const py::dict &values, int time_limit)
 /// @brief Run the solver, retrieve the solution
 /// @param prog_name argv[0] "biqbin_*.py"
 /// @param problem_instance_name argv[1] "problem_path_to_file"
-/// @param params_in parameter values by name, the others keep their default
-/// @param time_limit solving time limit in seconds, 0 if none
+/// @param params_in parameter values by name, the others keep their default;
+///                  time_limit is in seconds, 0 if none
 /// @return biqbin maxcut result
-py::dict run_py(char *prog_name, char *problem_instance_name, py::array_t<double> &adj_matrix_in, const py::dict &params_in, int time_limit)
+py::dict run_py(char *prog_name, char *problem_instance_name, py::array_t<double> &adj_matrix_in, const py::dict &params_in)
 {
     // Native solver state is currently usable for only one solve per process.
     static bool solve_started = false;
@@ -177,7 +174,7 @@ py::dict run_py(char *prog_name, char *problem_instance_name, py::array_t<double
                     "Start a new MPI job to solve another problem.");
     }
 
-    set_parameters(params_in, time_limit);
+    set_parameters(params_in);
 
     if (rank == 0)
     {

@@ -529,8 +529,7 @@ class MaxCutSolver(PrettyPrint):
             self.solver_name,
             self.problem.problem_name,
             input_matrix,
-            self.__parameters,
-            self.time_limit,
+            {**self.__parameters, "time_limit": self.time_limit},
         )
 
         result = self._update_result_dict(raw_results)

@@ -9,8 +9,6 @@ Python bindings for BiqBin exposed in biqbin_module.so
 """
 
 def run(
-    solver_name: str,
-    problem_instance_path: str,
     maxcut_adj_matrix: npt.NDArray[np.float64] | None,
     params: dict[str, int | float],
 ) -> dict:
@@ -20,8 +18,6 @@ def run(
     a value of the wrong type on any rank aborts the MPI job.
 
     Args:
-        solver_name (str): Name of the program.
-        problem_instance_path (str): Name or path of the problem instance.
         maxcut_adj_matrix (np.ndarray | None): Max-Cut adjacency matrix, used only on rank 0.
         params (dict[str, int | float]): Solver parameters by name. Parameters that are left out
             keep the value of ``default_parameters()``. ``time_limit`` is in seconds, 0 for no

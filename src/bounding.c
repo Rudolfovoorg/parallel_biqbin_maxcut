@@ -205,8 +205,8 @@ double SDPbound(BabNode *node, const Problem *SP, Problem *PP)
                 giveup = 1;
         }
 
-        /* max number of iterations reached */
-        if (count == params.max_outer_iter + params.extra_iter)
+        /* max number of iterations reached (the sum of the two limits could overflow) */
+        if (count - params.max_outer_iter >= params.extra_iter)
             giveup = 1;
 
         // purge inactive cutting planes, add new inequalities

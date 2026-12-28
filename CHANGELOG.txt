@@ -181,6 +181,10 @@
   violated_TriIneq from 0.001 to 0.05, the values of the shipped params file.
   This affects every run whose parameter file leaves them out, also with
   biqbin_executable.
-- run() of the native module biqbin_module now takes a dict of parameter values,
-  time_limit included, instead of the path of the parameter file and the time
-  limit. Its new function default_parameters() returns the built-in defaults.
+- run() of the native module biqbin_module is now run(maxcut_adj_matrix, params).
+  params is a dict of parameter values, time_limit included, instead of the path
+  of the parameter file and the time limit. The unused arguments solver_name and
+  problem_instance_path are removed. The new function default_parameters() of
+  the module returns the built-in defaults.
+- biqbin_executable now reads its parameter file on rank 0 only and sends the
+  values to all ranks.

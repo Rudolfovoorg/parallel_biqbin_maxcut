@@ -617,6 +617,10 @@ def test_config_selects_reader_writer_and_log_dir(tmp_path, name, reader):
         ("[solver.parameters]\nhept_iter = '5'", ["[solver.parameters]", "hept_iter must be"]),
         ("[solver.parameters]\nroot = true", ["[solver.parameters]", "root must be"]),
         ("[solver.parameters]\nhept_iter = 5.7", ["[solver.parameters]", "hept_iter must be"]),
+        (
+            "[solver.parameters]\nbranchingStrategy = 2",
+            ["[solver.parameters]", "branchingStrategy must be 0 or 1, got 2"],
+        ),
         ("[solver.parameters]\nhept_iter = -1", ["[solver.parameters]", "hept_iter must be"]),
         (
             "[solver.parameters]\nhept_iter = 3000000000",
@@ -634,6 +638,7 @@ def test_config_selects_reader_writer_and_log_dir(tmp_path, name, reader):
     ids=["unknown-table", "wrong-section", "not-a-boolean", "bad-value", "other-problem"]
     + ["unknown-key", "not-a-choice"]
     + ["parameter-unknown", "parameter-string", "parameter-boolean", "parameter-fraction"]
+    + ["parameter-branchingStrategy"]
     + ["parameter-negative", "parameter-too-large", "parameter-time-limit", "parameter-TriIneq"],
 )
 def test_config_mistake_is_an_argparse_error(capsys, tmp_path, content, messages):

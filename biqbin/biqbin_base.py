@@ -526,8 +526,6 @@ class MaxCutSolver(PrettyPrint):
         set_node_evaluation(self._bab_node_evaluation)
         set_heuristic(self._call_heuristic)
         raw_results = run(
-            self.solver_name,
-            self.problem.problem_name,
             input_matrix,
             {**self.__parameters, "time_limit": self.time_limit},
         )

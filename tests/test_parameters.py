@@ -134,6 +134,23 @@ def test_root_parameter_stops_after_the_root_node(tmp_path, source):
     assert nodes > 1 if source == "shipped-file" else nodes == 1
 
 
+def test_solve_ends_when_all_iteration_limits_are_zero(tmp_path):
+    # With this poor initial solution the root node is not pruned before the cutting-plane loop.
+    instance = "tests/qubos/40/kcluster40_025_10_1.json"
+    start = "tests/w_solution/kcluster40_025_10_1.json_initial_solution.json"
+    params = tmp_path / "my_params"
+    params.write_text(
+        "max_outer_iter = 0\nextra_iter = 0\ntriag_iter = 0\npent_iter = 0\nhept_iter = 0\n"
+        "root = 1\n"
+    )
+    output = tmp_path / "result.json"
+    options = ["-s", start, "-o", str(output), "-p", str(params)]
+
+    mpi_run(sys.executable, "biqbin_qubo.py", instance, *options)
+
+    assert json.loads(output.read_text())["meta_data"]["eval_bab_nodes"] == 1
+
+
 def test_native_output_file_lists_the_parameters(tmp_path):
     graph = tmp_path / "graph"  # the output file is written next to it
     shutil.copy("tests/rudy/g05_60.0", graph)

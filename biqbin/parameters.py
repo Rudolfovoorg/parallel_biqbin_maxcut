@@ -15,8 +15,9 @@ _MAX_INT = 2**31 - 1  # the solver stores integer parameters in a C int
 
 def _check_value(name: str, value: object, kind: type) -> None:
     if kind is int:
-        valid = isinstance(value, int) and 0 <= value <= _MAX_INT
-        expected = f"an integer from 0 to {_MAX_INT}"
+        maximum = 1 if name == "branchingStrategy" else _MAX_INT
+        valid = isinstance(value, int) and 0 <= value <= maximum
+        expected = "0 or 1" if maximum == 1 else f"an integer from 0 to {maximum}"
     else:
         valid = isinstance(value, (int, float)) and 0 <= value <= sys.float_info.max
         expected = "a finite number, 0 or more"

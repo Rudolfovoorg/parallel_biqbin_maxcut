@@ -145,12 +145,11 @@ static void set_parameters(const py::dict &values)
 }
 
 /// @brief Run the solver, retrieve the solution
-/// @param prog_name argv[0] "biqbin_*.py"
-/// @param problem_instance_name argv[1] "problem_path_to_file"
+/// @param adj_matrix_in Max-Cut adjacency matrix, used only on rank 0
 /// @param params_in parameter values by name, the others keep their default;
 ///                  time_limit is in seconds, 0 if none
 /// @return biqbin maxcut result
-py::dict run_py(char *prog_name, char *problem_instance_name, py::array_t<double> &adj_matrix_in, const py::dict &params_in)
+py::dict run_py(py::array_t<double> &adj_matrix_in, const py::dict &params_in)
 {
     // Native solver state is currently usable for only one solve per process.
     static bool solve_started = false;
@@ -185,9 +184,8 @@ py::dict run_py(char *prog_name, char *problem_instance_name, py::array_t<double
         adj_matrix = static_cast<double *>(adj_matrix_in.mutable_data());
     }
 
-    char *argv[2] = {prog_name, problem_instance_name};
     solve_started = true;
-    wrapped_main(2, argv);
+    wrapped_main(0, nullptr);
 
     // Save results
     py::dict result_dict;

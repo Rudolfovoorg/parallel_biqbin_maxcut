@@ -107,7 +107,7 @@ Rules for the table:
 
 - **Names** are spelled as in the parameter file, with `_` and not `-`. Upper and lower case matter.
 - **Values** are numbers from 0 up. Only `violated_TriIneq` can have a fraction. Write `1` or `0`
-  to turn something on or off, not `true` or `false`.
+  to turn something on or off, not `true` or `false`. `branchingStrategy` is `0` or `1`.
 - **`TriIneq`** works only with `adjust_TriIneq = 0`. By default `adjust_TriIneq` is 1, and BiqBin
   sets `TriIneq` to 10 times the number of vertices of the Max-Cut problem. `TriIneq` in the table
   is therefore an error while `adjust_TriIneq` is 1.
